@@ -24,5 +24,6 @@ nbformat==5.11.1
 nbconvert==7.17.2
 ipykernel==7.4.0
 jupyter
+matplotlib==3.11.2      # plots in eda_capture24.ipynb
 ziglang==0.17.1         # C compiler, used to check the exported C model against Python
 pyserial                # for record.py / capture_csv.py, if recording from this environment
