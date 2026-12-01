@@ -47,6 +47,7 @@ from basestation.voice.settings import dashboard_config, voice_config  # noqa: E
 AUDIO_RATE = 16_000
 _pcm_cache: dict[str, bytes] = {}
 _cloud: Cloud | None = None
+_stt_lock = threading.Lock()
 
 
 def _resample_to_16k_mono_pcm16(data: np.ndarray, samplerate: int) -> bytes:
@@ -154,12 +155,18 @@ class WatchHandler(BaseHTTPRequestHandler):
         # Ensure even byte count for int16
         raw = raw[: len(raw) - (len(raw) % 2)]
         audio = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+        if audio.size:
+            audio = audio - float(np.mean(audio))  # remove INMP441 DC offset so silence/speech RMS is accurate
 
         rms = float(np.sqrt(np.mean(np.square(audio)))) if audio.size else 0.0
         if listen.is_silent(audio):
             transcript, lang = "", ""
         else:
-            transcript, lang = listen.transcribe(audio)
+            with _stt_lock:
+                transcript, lang = listen.transcribe(audio)
+            # Guard against Whisper repeating its initial_prompt in a loop on noisy audio
+            if transcript.count("救命, help me") >= 3 or transcript.count("I'm okay") >= 3:
+                transcript = ""
 
         result = understand.classify(transcript, reason="fall")
         reply = result.reply
@@ -223,7 +230,8 @@ def _warmup() -> None:
             pcm = get_prompt_pcm(name)
             print(f"  prompt/{name}: {len(pcm)} bytes ({len(pcm) / (AUDIO_RATE * 2):.1f} s)")
         print("Warming up: loading Whisper STT model...")
-        listen.load_model()
+        with _stt_lock:
+            listen.load_model()
         print("Warmup complete! Ready for check-ins.")
     except Exception as exc:
         print(f"Warmup warning: {exc}")

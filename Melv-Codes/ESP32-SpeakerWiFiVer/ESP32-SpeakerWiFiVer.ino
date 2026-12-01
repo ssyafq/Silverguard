@@ -62,7 +62,7 @@ class TeeOut : public Print {
     if (client && client.connected()) client.write(b, n);
     return n;
   }
-};
+};   
 TeeOut Out;
 
 // ---------------- settings & pinout ----------------
@@ -321,7 +321,7 @@ void testMicLevel() {
 bool readHttpHeaders(WiFiClient& c, int& statusCode, int32_t& contentLen, String& xReply, String& xNext) {
   statusCode = 0; contentLen = -1; xReply = ""; xNext = "";
   uint32_t t0 = millis();
-  while (!c.available() && c.connected() && (millis() - t0) < 20000) delay(5);
+  while (!c.available() && c.connected() && (millis() - t0) < 35000) delay(5);
   if (!c.available()) return false;
 
   String statusLine = c.readStringUntil('\n');
@@ -409,9 +409,24 @@ bool uploadMicToCloud(int attempt, float score, String& outReply, String& outNex
   WiFiClient c;
 #endif
   c.setTimeout(20000);
-  if (!c.connect(CLOUD_SERVER_HOST, CLOUD_SERVER_PORT)) {
+  bool connected = false;
+  for (int tries = 0; tries < 2 && !connected; tries++) {
+    if (tries > 0) delay(300);
+    connected = c.connect(CLOUD_SERVER_HOST, CLOUD_SERVER_PORT);
+  }
+  if (!connected) {
     Out.printf("# [Cloud] Failed to connect to %s:%u for /checkin\n", CLOUD_SERVER_HOST, (unsigned)CLOUD_SERVER_PORT);
     return false;
+  }
+
+  // Short high beep so the wearer knows the INMP441 mic is now listening
+  playToneI2S(1046.5f, 120);
+  // Flush ~0.15 s of stale I2S RX DMA buffer (contains speaker echo from the prompt/beep)
+  {
+    int32_t discard[256];
+    for (int f = 0; f < 20; f++) {
+      if (i2s_ok) i2s.readBytes((char*)discard, sizeof(discard));
+    }
   }
 
   uint32_t totalSamples = AUDIO_RATE * RECORD_SECONDS;
@@ -459,14 +474,19 @@ bool uploadMicToCloud(int attempt, float score, String& outReply, String& outNex
 
 bool runCloudCheckIn(float score) {
   if (strlen(CLOUD_SERVER_HOST) == 0 || WiFi.status() != WL_CONNECTED) return false;
-  if (!playCloudPrompt("question")) return false;
-  for (int attempt = 1; attempt <= 2; attempt++) {
-    String reply, nextAction;
-    if (!uploadMicToCloud(attempt, score, reply, nextAction)) return false;
-    if (nextAction != "retry") break;
+  bool ok = playCloudPrompt("question");
+  if (ok) {
+    delay(150);  // let previous TLS socket finish freeing heap before opening /checkin
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      String reply, nextAction;
+      if (!uploadMicToCloud(attempt, score, reply, nextAction)) { ok = false; break; }
+      if (nextAction != "retry") break;
+    }
   }
-  resumeFromAlarm("cloud check-in done");
-  return true;
+  Out.println("# [Cloud] Check-in finished -> rebooting ESP32-C3 for a fresh heap & clean TLS state...");
+  delay(500);
+  ESP.restart();
+  return ok;
 }
 
 // ---------------- I2C helpers ----------------
@@ -717,6 +737,7 @@ void setup() {
 
   Out.printf("# connecting to Wi-Fi '%s'", WIFI_SSID);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);   // ESP32-C3 SuperMini fix: prevents reason=2 (AUTH_EXPIRE) at 20 dBm
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
   uint32_t t0 = millis();
