@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SilverGuard bridge</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #EDF0F2; --panel: #FFFFFF; --line: #D9DFE3; --line-2: #E8ECEF;
+    --ink: #18232C; --ink-2: #55616B; --ink-3: #8793A0;
+    --brand: #17695A;
+    --alarm: #B3261E; --alarm-bg: #FBE8E6; --alarm-line: #EFB8B2;
+    --ok: #17695A;    --ok-bg: #E3F1EB;    --ok-line: #BFDCCF;
+    --warn: #7F5400;  --warn-bg: #FFF3D6;  --warn-line: #F0D592;
+    --info: #2E4A63;  --info-bg: #E6EEF5;  --info-line: #C3D3E2;
+    --lv-sleeping: #2E3A78; --lv-resting: #B8CEC6; --lv-light: #5FA898; --lv-active: #135C4A; --flag: #E0702A;
+    --sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+    --mono: 'IBM Plex Mono', Consolas, 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body { margin: 0; font-family: var(--sans); color: var(--ink); font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 22px 28px 48px; }
+  button { font: inherit; cursor: pointer; }
+  :focus-visible { outline: 3px solid #4C8DD6; outline-offset: 2px; border-radius: 6px; }
+
+  /* header */
+  header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  .brand { display: flex; gap: 12px; align-items: center; }
+  .logo { width: 38px; height: 38px; border-radius: 9px; background: var(--brand); display: grid; place-items: center; flex: none; }
+  .brand h1 { font-size: 18px; font-weight: 600; margin: 0; line-height: 1.2; }
+  .brand p { margin: 0; font-size: 13px; color: var(--ink-2); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 5px 12px; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #9AA5AF; }
+  .chip.good .dot { background: #2E8B57; }
+  .chip.bad { background: var(--alarm-bg); border-color: var(--alarm-line); color: var(--alarm); }
+  .chip.bad .dot { background: var(--alarm); }
+  .chip.quiet { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn); }
+  .chip.quiet .dot { background: #C58A00; }
+
+  /* banner */
+  .banner { display: none; border-radius: 14px; border: 1px solid; padding: 18px 22px; margin-bottom: 18px; gap: 20px; align-items: flex-start; }
+  .banner.show { display: flex; }
+  .banner.alarm { background: var(--alarm-bg); border-color: var(--alarm-line); color: var(--alarm); border-left: 8px solid var(--alarm); }
+  .banner.ok    { background: var(--ok-bg);    border-color: var(--ok-line);    color: var(--ok);    border-left: 8px solid var(--ok); }
+  .banner.warn  { background: var(--warn-bg);  border-color: var(--warn-line);  color: var(--warn);  border-left: 8px solid #C58A00; }
+  .banner.info  { background: var(--info-bg);  border-color: var(--info-line);  color: var(--info);  border-left: 8px solid var(--info); }
+  .banner.arrive { animation: arrive 1.2s ease-out 1; }
+  @keyframes arrive { 0% { transform: scale(1.015); box-shadow: 0 0 0 10px rgba(179,38,30,.18); } 100% { transform: none; box-shadow: none; } }
+  .banner-icon { flex: none; margin-top: 3px; }
+  .banner-main { flex: 1; min-width: 0; }
+  .banner-title { font-size: 22px; font-weight: 700; line-height: 1.2; }
+  .banner-text { margin-top: 4px; font-size: 15px; color: var(--ink); }
+  .banner-heard { margin-top: 12px; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  .banner-heard q { font-size: 20px; color: var(--ink); font-weight: 500; }
+  .banner-steps { margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--ink-2); }
+  .banner-steps li { padding: 2px 0; }
+  .banner-steps time { font-variant-numeric: tabular-nums; color: var(--ink-3); margin-right: 8px; }
+  .banner button { flex: none; background: var(--panel); border: 1px solid currentColor; color: inherit; border-radius: 8px; padding: 8px 16px; font-weight: 600; }
+
+  /* layout */
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; }
+  @media (max-width: 640px) {
+    .wrap { padding: 16px 14px 40px; }
+    .banner { flex-wrap: wrap; padding: 16px; }
+    .banner-icon { display: none; }
+    .level-word { font-size: 38px; }
+    table.log td.what { white-space: normal; }
+  }
+  .span-7 { grid-column: span 7; } .span-5 { grid-column: span 5; } .span-12 { grid-column: span 12; }
+  @media (max-width: 980px) { .span-7, .span-5 { grid-column: span 12; } }
+  section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; min-width: 0; }
+  .panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .panel-head h2 { font-size: 16px; font-weight: 600; margin: 0; }
+  .note { font-size: 13px; color: var(--ink-2); }
+  .empty { color: var(--ink-2); font-size: 14px; padding: 18px 0 8px; }
+
+  /* right now */
+  .now { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 22px; }
+  @media (max-width: 640px) { .now { grid-template-columns: 1fr; } }
+  .readout-label { font-size: 13px; color: var(--ink-2); }
+  .level-word { font-size: 46px; font-weight: 700; line-height: 1.05; letter-spacing: -0.01em; margin: 4px 0 6px; display: flex; align-items: center; gap: 14px; }
+  .level-word .sw { width: 18px; height: 46px; border-radius: 5px; flex: none; }
+  .level-word.waiting { font-size: 22px; font-weight: 500; color: var(--ink-3); }
+  .motion-word { font-size: 30px; font-weight: 600; line-height: 1.1; margin: 4px 0 4px; }
+  .motion-word.moving { color: var(--brand); }
+  .motion-word.waiting { font-size: 20px; font-weight: 500; color: var(--ink-3); }
+  .peak { font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .peak strong { color: var(--ink); font-weight: 600; }
+  .peak.spike strong { color: var(--alarm); }
+  .probs { margin-top: 12px; display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px; align-items: center; font-size: 13px; }
+  .probs .bar { height: 8px; background: var(--line-2); border-radius: 4px; overflow: hidden; }
+  .probs .bar i { display: block; height: 100%; border-radius: 4px; transition: width .4s; }
+  .probs .v { font-variant-numeric: tabular-nums; color: var(--ink-2); text-align: right; min-width: 2.5em; }
+  .probs .top { font-weight: 600; color: var(--ink); }
+  .smoke { margin-top: 10px; font-size: 12.5px; color: var(--warn); }
+
+  .tape-wrap { margin-top: 22px; }
+  .tape { position: relative; display: grid; grid-template-columns: repeat(60, 1fr); gap: 2px; height: 34px; margin-top: 6px; }
+  .tape span { border-radius: 2px; background: repeating-linear-gradient(135deg, #EEF1F3 0 4px, #E4E8EB 4px 8px); }
+  .tape .flagmark { position: absolute; top: -5px; bottom: -5px; width: 3px; background: var(--alarm); border-radius: 2px; transform: translateX(-1px); }
+  .tape-axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); margin-top: 10px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+  /* llm */
+  .latest { border-bottom: 1px solid var(--line-2); padding-bottom: 16px; margin-bottom: 8px; }
+  .latest q { display: block; font-size: 22px; font-weight: 500; line-height: 1.3; margin: 6px 0 10px; overflow-wrap: anywhere; }
+  .latest q.silent { font-style: italic; color: var(--ink-3); font-weight: 400; quotes: none; }
+  .meta { font-size: 13px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .fallback { color: var(--warn); }
+  .pill { display: inline-block; padding: 3px 11px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.help { background: var(--alarm-bg); color: var(--alarm); }
+  .pill.none { background: var(--warn-bg); color: var(--warn); }
+  .pill.muted { background: var(--line-2); color: var(--ink-2); }
+  .attempts { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; }
+  .attempts li { display: grid; grid-template-columns: 74px 1fr auto; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line-2); align-items: baseline; font-size: 14px; }
+  .attempts li:last-child { border-bottom: none; }
+  .attempts time { color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 13px; }
+  .attempts .said { overflow-wrap: anywhere; }
+  .attempts .said small { display: block; color: var(--ink-3); font-size: 12px; margin-top: 2px; }
+  .attempts li.outcome { grid-template-columns: 74px 1fr; color: var(--ink-2); font-size: 13px; background: #F6F8F9; padding-left: 8px; padding-right: 8px; }
+
+  /* activity log */
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .seg button { background: var(--panel); border: none; padding: 6px 12px; font-size: 13px; color: var(--ink-2); border-right: 1px solid var(--line); }
+  .seg button:last-child { border-right: none; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .log-scroll { max-height: 430px; overflow: auto; }
+  table.log { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.log th { position: sticky; top: 0; background: var(--panel); text-align: left; font-size: 12px; font-weight: 500; color: var(--ink-2); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  table.log td { padding: 9px 8px; border-bottom: 1px solid var(--line-2); vertical-align: top; }
+  table.log td.t { white-space: nowrap; color: var(--ink-3); font-variant-numeric: tabular-nums; width: 80px; }
+  table.log td.what { white-space: nowrap; font-weight: 500; }
+  table.log td.detail { color: var(--ink-2); }
+  table.log tr.fall td { background: var(--alarm-bg); }
+  table.log tr.fall td.what { color: var(--alarm); font-weight: 700; }
+  table.log tr.rejected td.what { color: var(--warn); }
+  .sw-inline { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; }
+
+  /* session facts */
+  dl.facts { display: grid; grid-template-columns: 1fr auto; margin: 0; font-size: 14px; }
+  dl.facts dt, dl.facts dd { padding: 8px 0; border-bottom: 1px solid var(--line-2); margin: 0; }
+  dl.facts dt { color: var(--ink-2); }
+  dl.facts dd { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  dl.facts dd.alarm { color: var(--alarm); }
+  .facts-gap { grid-column: span 2; height: 14px; }
+
+  /* console */
+  details.console summary { cursor: pointer; font-weight: 600; font-size: 16px; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+  details.console summary::-webkit-details-marker { display: none; }
+  details.console summary::before { content: "▸"; margin-right: 8px; color: var(--ink-3); }
+  details.console[open] summary::before { content: "▾"; }
+  details.console summary .title { flex: 1; }
+  pre.lines { margin: 14px 0 0; background: #17212A; color: #D5DEE5; border-radius: 10px; padding: 14px 16px; font-family: var(--mono); font-size: 12.5px; line-height: 1.5; max-height: 380px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre.lines .l-fall { color: #FF8A80; font-weight: 600; }
+  pre.lines .l-meta { color: #7F93A6; }
+  pre.lines .l-t { color: #5E7387; }
+
+  @media (prefers-reduced-motion: reduce) { .banner.arrive { animation: none; } .probs .bar i { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
+      </div>
+      <div>
+        <h1>Watch bridge test view</h1>
+        <p id="sub">Live output of watch_bridge on this computer</p>
+      </div>
+    </div>
+    <div class="chips" role="status" aria-live="polite">
+      <span class="chip" id="chip-stream"><span class="dot"></span><span>Connecting…</span></span>
+      <span class="chip" id="chip-watch"><span class="dot"></span><span>Watch: waiting</span></span>
+      <span class="chip" id="chip-telegram"><span class="dot"></span><span>Telegram: unknown</span></span>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" role="alert">
+    <svg class="banner-icon" id="banner-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg>
+    <div class="banner-main">
+      <div class="banner-title" id="banner-title"></div>
+      <div class="banner-text" id="banner-text"></div>
+      <div class="banner-heard" id="banner-heard"></div>
+      <ul class="banner-steps" id="banner-steps"></ul>
+    </div>
+    <button type="button" id="banner-dismiss">Dismiss</button>
+  </div>
+
+  <div class="grid">
+    <section class="panel span-7" aria-labelledby="h-now">
+      <div class="panel-head"><h2 id="h-now">Right now</h2><span class="note" id="now-updated"></span></div>
+      <div class="now">
+        <div>
+          <div class="readout-label">Activity level, last 30 s window</div>
+          <div class="level-word waiting" id="level-word">Waiting for the first 30 s window</div>
+          <div class="note" id="level-since"></div>
+          <div class="probs" id="probs"></div>
+          <div class="smoke" id="smoke" hidden>Activity axes aren't set on this watch yet, so treat levels as a smoke test.</div>
+        </div>
+        <div>
+          <div class="readout-label">Still or moving, every 0.5 s</div>
+          <div class="motion-word waiting" id="motion-word">No reading yet</div>
+          <div class="peak" id="peak"></div>
+          <div class="note" id="fallcheck" style="margin-top:8px"></div>
+        </div>
+      </div>
+      <div class="tape-wrap">
+        <div class="readout-label">Last 30 minutes, one block per 30 s window</div>
+        <div class="tape" id="tape" aria-label="Activity over the last 30 minutes"></div>
+        <div class="tape-axis"><span>30 min ago</span><span>15 min ago</span><span>now</span></div>
+        <div class="legend">
+          <span><i style="background:var(--lv-sleeping)"></i>Sleeping</span>
+          <span><i style="background:var(--lv-resting)"></i>Resting</span>
+          <span><i style="background:var(--lv-light)"></i>Light activity</span>
+          <span><i style="background:var(--lv-active)"></i>Active</span>
+          <span><i style="background:var(--alarm)"></i>Fall detected</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel span-5" aria-labelledby="h-llm">
+      <div class="panel-head"><h2 id="h-llm">What the LLM heard</h2><span class="note" id="llm-count"></span></div>
+      <div id="llm-latest"></div>
+      <ul class="attempts" id="llm-list"></ul>
+    </section>
+
+    <section class="panel span-7" aria-labelledby="h-log">
+      <div class="panel-head">
+        <h2 id="h-log">Activity log</h2>
+        <div class="seg" role="group" aria-label="Show in the log">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="level" aria-pressed="false">Levels</button>
+          <button type="button" data-filter="motion" aria-pressed="false">Still / moving</button>
+          <button type="button" data-filter="falls" aria-pressed="false">Falls</button>
+        </div>
+      </div>
+      <div class="log-scroll">
+        <table class="log">
+          <thead><tr><th>Time</th><th>What</th><th>Detail</th></tr></thead>
+          <tbody id="log-body"></tbody>
+        </table>
+        <div class="empty" id="log-empty">Nothing yet. Activity shows up here once the watch starts sending lines.</div>
+      </div>
+    </section>
+
+    <section class="panel span-5" aria-labelledby="h-session">
+      <div class="panel-head"><h2 id="h-session">This session</h2><span class="note" id="session-start"></span></div>
+      <dl class="facts" id="facts"></dl>
+    </section>
+
+    <section class="panel span-12">
+      <details class="console" id="console">
+        <summary><span class="title">Watch console</span><span class="note" id="console-count">0 lines</span></summary>
+        <pre class="lines" id="lines" aria-live="off"></pre>
+      </details>
+    </section>
+  </div>
+</div>
+
+<script>
+"use strict";
+const LEVELS = ["Sleeping", "Resting", "Light activity", "Active"];
+const LEVEL_COLOR = { "Sleeping": "var(--lv-sleeping)", "Resting": "var(--lv-resting)", "Light activity": "var(--lv-light)", "Active": "var(--lv-active)" };
+const REPLY = { ok: ["They're OK", "ok"], help: ["Needs help", "help"], none: ["No clear reply", "none"] };
+const OUTCOME = {
+  no_alert: ["ok", "They said they're OK", "No alert sent."],
+  alert_help: ["alarm", "Caregiver alerted: they asked for help", ""],
+  alert_no_reply: ["alarm", "Caregiver alerted: no reply", "Nobody answered the check-in."],
+  alert_checkin_failed: ["alarm", "Caregiver alerted: the check-in failed", "The watch's speaker or mic stopped working mid check-in."],
+};
+const ICONS = {
+  alarm: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
+  warn: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',
+  ok: '<circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/>',
+  info: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/>',
+};
+const SLOT_S = 30, SLOTS = 60, QUIET_S = 25, LOG_MAX = 400, LINES_MAX = 400;
+
+let S;  // all state, rebuilt from the bridge's history whenever the stream (re)connects
+function fresh() {
+  return {
+    bridge: null, lastLineAt: null, motion: null, level: null, levelSince: null,
+    levels: [],            // {t, label}
+    falls: [],             // {t, score, peak_g, turn_deg}
+    log: [],               // {t, type, what, detail, color}
+    checkins: [],          // {t, source, reason, attempts: [], outcome, telegram, error}
+    watchStatus: {}, counts: { falls: 0, rejected: 0, spikes: 0, ok: 0, help: 0, none: 0, alerts: 0, fallback: 0 },
+    banner: null, dismissedKey: null, lines: [], startedAt: null, lost: null,
+  };
+}
+S = fresh();
+let filter = "all", connected = false;
+
+const $ = (id) => document.getElementById(id);
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") n.className = v; else if (k === "style") n.style.cssText = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) n.append(k);
+  return n;
+}
+const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+function ago(t) {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - t));
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  return `${Math.floor(s / 3600)} h ${Math.floor(s / 60) % 60} min ago`;
+}
+function logRow(t, type, what, detail, extra = {}) {
+  S.log.push({ t, type, what, detail, ...extra });
+  if (S.log.length > LOG_MAX) S.log.shift();
+}
+const lastCheckin = () => S.checkins[S.checkins.length - 1];
+function setBanner(b) { S.banner = { ...b, steps: b.steps || [] }; }
+function bannerStep(t, text) { if (S.banner) S.banner.steps.push({ t, text }); }
+
+// ---------------- events -> state ----------------
+function apply(e) {
+  if (S.startedAt == null) S.startedAt = e.t;
+  switch (e.kind) {
+    case "bridge":
+      S.bridge = e; break;
+    case "line":
+      S.lastLineAt = e.t; S.lost = null;
+      S.lines.push(e); if (S.lines.length > LINES_MAX) S.lines.shift();
+      break;
+    case "motion": {
+      const prev = S.motion;
+      S.motion = { ...e };
+      if (e.score != null) {
+        S.counts.spikes++;
+        logRow(e.t, "motion", "Spike", `peak ${e.peak_g.toFixed(2)} g, fall score ${e.score.toFixed(2)} (alarm at ${e.threshold.toFixed(2)}): ${e.verdict}`);
+      } else if (!prev || prev.state !== e.state) {
+        logRow(e.t, "motion", e.state, `peak ${e.peak_g.toFixed(2)} g`);
+      }
+      break;
+    }
+    case "level": {
+      if (!S.level || S.level.label !== e.label) S.levelSince = e.t;
+      S.level = e;
+      S.levels.push({ t: e.t, label: e.label });
+      const top = e.probs[LEVELS.indexOf(e.label)];
+      logRow(e.t, "level", e.label, `model ${(top * 100).toFixed(0)}% sure` + (e.trusted === false ? ", axes not set yet" : ""), { color: LEVEL_COLOR[e.label] });
+      break;
+    }
+    case "watch_status":
+      for (const [k, v] of Object.entries(e)) if (v != null && !["id", "t", "kind"].includes(k)) S.watchStatus[k] = v;
+      break;
+    case "fall": {
+      const recent = S.falls[S.falls.length - 1];
+      if (recent && e.t - recent.t < 4) break;              // the alert text repeats while the watch waits
+      const pending = S.pendingDetail && e.t - S.pendingDetail.t < 4 ? S.pendingDetail : null;  // RAW_STREAM prints the detail first
+      S.pendingDetail = null;
+      const f = { t: e.t, ...(pending ? { score: pending.score, peak_g: pending.peak_g, turn_deg: pending.turn_deg } : {}) };
+      S.falls.push(f); S.counts.falls++;
+      logRow(e.t, "falls", "Fall detected", fallDetail(f), { cls: "fall", fall: f });
+      setBanner({ key: `fall-${e.t}`, tone: "alarm", icon: "alarm", title: "Fall detected", text: `At ${clock(e.t)}. ${fallDetail(f) ? fallDetail(f) + ". " : ""}Starting the voice check-in.`, fresh: true });
+      break;
+    }
+    case "fall_detail": {
+      const f = S.falls[S.falls.length - 1];
+      if (f && e.t - f.t < 4 && f.score == null) {
+        Object.assign(f, { score: e.score, peak_g: e.peak_g, turn_deg: e.turn_deg });
+        const row = S.log.find((r) => r.fall === f); if (row) row.detail = fallDetail(f);
+        if (S.banner && S.banner.key.startsWith("fall-")) S.banner.text = `At ${clock(f.t)}. ${fallDetail(f)}. Starting the voice check-in.`;
+      } else S.pendingDetail = e;
+      break;
+    }
+    case "rejected":
+      S.counts.rejected++;
+      logRow(e.t, "falls", "Not a fall", e.why, { cls: "rejected" });
+      break;
+    case "watch_reply": {
+      const ok = e.reply === "ok";
+      logRow(e.t, "falls", ok ? "Tapped I'm OK" : "Tapped Need help", `on the watch (${e.why})`, { cls: ok ? "" : "fall" });
+      if (S.banner) bannerStep(e.t, ok ? `On the watch: ${e.why}` : `On the watch: ${e.why}, escalating`);
+      break;
+    }
+    case "checkin_start": {
+      S.checkins.push({ t: e.t, source: e.source, reason: e.reason, attempts: [], outcome: null, telegram: null });
+      const fallBanner = S.banner && S.banner.key.startsWith("fall-") && S.falls.length && e.t - S.falls[S.falls.length - 1].t < 10;
+      if (!fallBanner) setBanner({ key: `ci-${e.t}`, tone: "info", icon: "info", title: "Check-in started", text: `At ${clock(e.t)}, ${e.source}.`, fresh: true });
+      break;
+    }
+    case "attempt":
+      if (S.banner) bannerStep(e.t, e.attempt === 1 ? "Asked “Are you okay?” on the watch, listening for a reply" : `No clear reply, asking again (attempt ${e.attempt})`);
+      break;
+    case "llm": {
+      const ci = lastCheckin(); if (ci) ci.attempts.push(e);
+      S.counts[e.reply] = (S.counts[e.reply] || 0) + 1;
+      if (e.used_fallback) S.counts.fallback++;
+      if (S.banner) {
+        S.banner.heard = e;
+        bannerStep(e.t, e.transcript ? `Heard “${e.transcript}”, sorted as ${REPLY[e.reply][0].toLowerCase()}` : "Heard nothing");
+        if (e.reply === "help") Object.assign(S.banner, { tone: "alarm", icon: "alarm", title: "They asked for help" });
+        else if (e.reply === "ok") Object.assign(S.banner, { tone: "ok", icon: "ok", title: "They said they're OK" });
+        else Object.assign(S.banner, { tone: "warn", icon: "warn", title: "No clear reply yet" });
+      }
+      break;
+    }
+    case "checkin_error": {
+      const ci = lastCheckin(); if (ci) ci.error = e.error;
+      if (S.banner) bannerStep(e.t, `Check-in failed: ${e.error}`);
+      break;
+    }
+    case "telegram": {
+      const ci = lastCheckin(); if (ci) ci.telegram = e;
+      if (e.sent) S.counts.alerts++;
+      if (S.banner) bannerStep(e.t, e.sent ? "Caregiver alerted on Telegram" : `Telegram not sent: ${e.info}`);
+      break;
+    }
+    case "outcome": {
+      const ci = lastCheckin(); if (ci) { ci.outcome = e.outcome; ci.seconds = e.seconds; }
+      const o = OUTCOME[e.outcome] || ["warn", `Check-in finished: ${e.outcome}`, ""];
+      if (S.banner) {
+        Object.assign(S.banner, { tone: o[0], icon: o[0], title: o[1], text: (S.banner.text || "").replace(" Starting the voice check-in.", "") });
+        bannerStep(e.t, `Finished in ${e.seconds.toFixed(1)} s. ${o[2]}`.trim());
+      }
+      break;
+    }
+    case "resumed":
+      if (S.banner) bannerStep(e.t, "Watch resumed, detecting again");
+      break;
+    case "watch_lost":
+      S.lost = e;
+      setBanner({ key: `lost-${e.t}`, tone: "alarm", icon: "alarm", title: "Lost the watch", text: `At ${clock(e.t)}: ${e.error}. Falls are not being detected.`, fresh: true });
+      break;
+  }
+}
+function fallDetail(f) {
+  if (f.score == null) return "";
+  return `Score ${f.score.toFixed(2)}, peak ${f.peak_g.toFixed(2)} g, wrist turned ${f.turn_deg < 0 ? "?" : f.turn_deg.toFixed(0) + "°"}`;
+}
+
+// ---------------- state -> page ----------------
+function render() {
+  renderChips(); renderBanner(); renderNow(); renderTape(); renderLLM(); renderLog(); renderFacts(); renderConsole();
+}
+function chip(id, cls, text) { const c = $(id); c.className = "chip " + cls; c.lastElementChild.textContent = text; }
+function renderChips() {
+  chip("chip-stream", connected ? "good" : "bad", connected ? "Bridge connected" : "Bridge not running");
+  const b = S.bridge;
+  if (S.lost) chip("chip-watch", "bad", "Watch lost");
+  else if (!S.lastLineAt) chip("chip-watch", "", b ? `Watch ${b.link}: no lines yet` : "Watch: waiting");
+  else {
+    const quiet = Date.now() / 1000 - S.lastLineAt;
+    chip("chip-watch", quiet > QUIET_S ? "quiet" : "good", `Watch${b ? " " + b.link : ""}: last line ${ago(S.lastLineAt)}`);
+  }
+  if (b) chip("chip-telegram", b.telegram ? "good" : "", b.telegram ? "Telegram on" : "Telegram off");
+  $("sub").textContent = b ? `${b.mode === "manual" ? "Manual mode: press Enter in the bridge to run a check-in" : "Listening for falls"}, ${b.audio}` : "Live output of watch_bridge on this computer";
+  const alarming = S.banner && S.banner.tone === "alarm" && S.dismissedKey !== S.banner.key;
+  document.title = alarming ? `⚠ ${S.banner.title} | SilverGuard bridge` : "SilverGuard bridge";
+}
+function renderBanner() {
+  const b = S.banner, box = $("banner");
+  if (!b || S.dismissedKey === b.key) { box.className = "banner"; return; }
+  box.className = `banner show ${b.tone}` + (b.fresh && live ? " arrive" : "");
+  b.fresh = false;
+  $("banner-icon").innerHTML = ICONS[b.icon] || ICONS.info;       // fixed SVG paths only, never data
+  $("banner-title").textContent = b.title;
+  $("banner-text").textContent = b.text || "";
+  const heard = $("banner-heard"); heard.replaceChildren();
+  if (b.heard) {
+    heard.append(b.heard.transcript ? el("q", { text: b.heard.transcript }) : el("span", { text: "Nothing heard" }),
+                 el("span", { class: `pill ${REPLY[b.heard.reply][1]}`, text: REPLY[b.heard.reply][0] }));
+  }
+  $("banner-steps").replaceChildren(...b.steps.map((s) => el("li", {}, el("time", { text: clock(s.t) }), s.text)));
+}
+function renderNow() {
+  const lv = S.level, w = $("level-word");
+  if (lv) {
+    w.className = "level-word";
+    w.replaceChildren(el("span", { class: "sw", style: `background:${LEVEL_COLOR[lv.label]}` }), lv.label);
+    $("level-since").textContent = `Since ${clock(S.levelSince)} (${ago(S.levelSince).replace(" ago", "")})`;
+    const top = LEVELS.indexOf(lv.label);
+    $("probs").replaceChildren(...LEVELS.flatMap((name, i) => [
+      el("span", { class: i === top ? "top" : "", text: name }),
+      el("span", { class: "bar" }, el("i", { style: `width:${(lv.probs[i] * 100).toFixed(1)}%;background:${LEVEL_COLOR[name]}` })),
+      el("span", { class: "v" + (i === top ? " top" : ""), text: lv.probs[i].toFixed(2) }),
+    ]));
+    $("smoke").hidden = lv.trusted !== false;
+  }
+  const m = S.motion, mw = $("motion-word");
+  if (m) {
+    mw.className = "motion-word" + (m.state === "Moving" ? " moving" : "");
+    mw.textContent = m.state;
+    const p = $("peak");
+    p.className = "peak" + (m.peak_g > 2.5 ? " spike" : "");
+    p.replaceChildren("Peak ", el("strong", { text: `${m.peak_g.toFixed(2)} g` }), " in the last 2.5 s");
+    $("fallcheck").textContent = m.score != null ? `Fall check: score ${m.score.toFixed(2)}, ${m.verdict}` : "";
+  }
+  const last = Math.max(lv ? lv.t : 0, m ? m.t : 0);
+  $("now-updated").textContent = last ? `Updated ${ago(last)}` : "";
+}
+function renderTape() {
+  const now = Date.now() / 1000, slots = new Array(SLOTS).fill(null);
+  for (const l of S.levels) {
+    const k = SLOTS - 1 - Math.floor((now - l.t) / SLOT_S);
+    if (k >= 0 && k < SLOTS) slots[k] = l.label;
+  }
+  const tape = $("tape");
+  tape.replaceChildren(...slots.map((lab) => el("span", lab ? { style: `background:${LEVEL_COLOR[lab]}`, title: lab } : {})));
+  for (const f of S.falls) {
+    const x = 1 - (now - f.t) / (SLOTS * SLOT_S);
+    if (x >= 0 && x <= 1) tape.append(el("span", { class: "flagmark", style: `left:${(x * 100).toFixed(2)}%`, title: `Fall detected at ${clock(f.t)}` }));
+  }
+}
+function renderLLM() {
+  const all = S.checkins.flatMap((c) => c.attempts.map((a) => ({ ...a, ci: c })));
+  $("llm-count").textContent = all.length ? `${all.length} repl${all.length === 1 ? "y" : "ies"} in ${S.checkins.length} check-in${S.checkins.length === 1 ? "" : "s"}` : "";
+  const latest = $("llm-latest"); latest.replaceChildren();
+  const ci = lastCheckin();
+  if (!ci) {
+    latest.append(el("div", { class: "empty", text: "No check-ins yet. Make the watch fall, or run the bridge with --manual and press Enter. Every reply shows here, whether it's sorted as OK or not." }));
+    $("llm-list").replaceChildren(); return;
+  }
+  const a = ci.attempts[ci.attempts.length - 1];
+  const box = el("div", { class: "latest" });
+  box.append(el("div", { class: "readout-label", text: `Latest reply, ${clock(a ? a.t : ci.t)}` }));
+  if (!a) box.append(el("q", { class: "silent", text: ci.error ? `Check-in failed: ${ci.error}` : "Listening…" }));
+  else {
+    box.append(a.transcript ? el("q", { text: a.transcript }) : el("q", { class: "silent", text: "Nothing heard" }),
+               el("span", { class: `pill ${REPLY[a.reply][1]}`, text: REPLY[a.reply][0] }));
+    box.append(attemptMeta(a, true));
+  }
+  if (ci.outcome) box.append(el("div", { class: "meta" }, el("span", { text: (OUTCOME[ci.outcome] || [, ci.outcome])[1] + (ci.telegram ? (ci.telegram.sent ? ", Telegram sent" : ", Telegram not sent") : "") })));
+  latest.append(box);
+
+  const items = [];
+  for (const c of [...S.checkins].reverse()) {
+    if (c.outcome) items.push(el("li", { class: "outcome" }, el("time", { text: clock(c.t) }), el("span", { text: `Check-in (${c.source}): ${(OUTCOME[c.outcome] || [, c.outcome])[1]}${c.seconds ? `, ${c.seconds.toFixed(1)} s` : ""}` })));
+    for (const x of [...c.attempts].reverse()) {
+      items.push(el("li", {},
+        el("time", { text: clock(x.t) }),
+        el("span", { class: "said" }, x.transcript ? `“${x.transcript}”` : el("em", { text: "nothing heard" }), attemptMeta(x, false)),
+        el("span", { class: `pill ${REPLY[x.reply][1]}`, text: REPLY[x.reply][0] })));
+    }
+  }
+  $("llm-list").replaceChildren(...items);
+}
+function attemptMeta(a, wide) {
+  const parts = [`Attempt ${a.attempt}`];
+  if (!a.transcript) parts.push("LLM skipped (empty)");
+  else if (a.used_fallback) parts.push(`Keyword backup: ${a.fallback_reason}`);
+  else parts.push(`Claude, ${a.llm_s.toFixed(1)} s`);
+  if (wide) {
+    if (a.language) parts.push(`Language ${a.language}`);
+    if (a.stt_s) parts.push(`Speech-to-text ${a.stt_s.toFixed(1)} s`);
+    parts.push(`Total ${a.total_s.toFixed(1)} s`);
+    return el("div", { class: "meta" }, ...parts.map((p, i) => el("span", { class: i === 1 && a.used_fallback ? "fallback" : "", text: p })));
+  }
+  return el("small", { class: a.used_fallback ? "fallback" : "", text: parts.join(", ") });
+}
+function renderLog() {
+  const rows = S.log.filter((r) => filter === "all" || r.type === filter).slice(-200).reverse();
+  $("log-empty").hidden = rows.length > 0;
+  $("log-body").replaceChildren(...rows.map((r) => el("tr", { class: r.cls || "" },
+    el("td", { class: "t", text: clock(r.t) }),
+    el("td", { class: "what" }, r.color ? el("span", { class: "sw-inline", style: `background:${r.color}` }) : null, r.what),
+    el("td", { class: "detail", text: r.detail || "" }))));
+}
+function renderFacts() {
+  const c = S.counts, ws = S.watchStatus;
+  const facts = [
+    ["Falls detected", c.falls, c.falls ? "alarm" : ""],
+    ["Bumps the watch rejected", c.rejected],
+    ["Spikes over 2.5 g seen", c.spikes],
+    null,
+    ["Check-ins", S.checkins.length],
+    ["Replies sorted as OK", c.ok],
+    ["Replies sorted as needs help", c.help, c.help ? "alarm" : ""],
+    ["No clear reply", c.none],
+    ["Keyword backup used", c.fallback],
+    ["Telegram alerts sent", c.alerts],
+    null,
+    ["Watch battery", ws.battery ?? "–"],
+    ["Watch up for", ws.uptime ?? "–"],
+    ["Samples dropped", ws.dropped ?? "–", ws.dropped > 0 ? "alarm" : ""],
+  ];
+  $("facts").replaceChildren(...facts.flatMap((f) => f ? [el("dt", { text: f[0] }), el("dd", { class: f[2] || "", text: String(f[1]) })] : [el("div", { class: "facts-gap" })]));
+  $("session-start").textContent = S.startedAt ? `Started ${clock(S.startedAt)}` : "";
+}
+function renderConsole() {
+  $("console-count").textContent = `${S.lines.length} line${S.lines.length === 1 ? "" : "s"}${S.lines.length >= LINES_MAX ? " (newest kept)" : ""}`;
+  if (!$("console").open) return;
+  const pre = $("lines"), atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
+  pre.replaceChildren(...S.lines.map((l) => {
+    const cls = /FALL DETECTED|# EVENT FALL|ESCALATING/.test(l.text) ? "l-fall" : l.text.startsWith("#") ? "l-meta" : "";
+    return el("div", { class: cls }, el("span", { class: "l-t", text: clock(l.t) + "  " }), l.text);
+  }));
+  if (atBottom) pre.scrollTop = pre.scrollHeight;
+}
+
+// ---------------- wiring ----------------
+let live = false, queued = false;
+function schedule() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } }
+function connect() {
+  const es = new EventSource("/stream");
+  es.addEventListener("history", (m) => {
+    const dismissed = S.dismissedKey;
+    S = fresh(); S.dismissedKey = dismissed; live = false;
+    for (const e of JSON.parse(m.data)) apply(e);
+    connected = true; render(); live = true;
+  });
+  es.onmessage = (m) => { apply(JSON.parse(m.data)); schedule(); };
+  es.onerror = () => { connected = false; renderChips(); };   // EventSource retries by itself
+}
+$("banner-dismiss").addEventListener("click", () => {
+  if (S.banner) { S.dismissedKey = S.banner.key; try { localStorage.setItem("sg-dismissed", S.banner.key); } catch (_) {} }
+  render();
+});
+try { S.dismissedKey = localStorage.getItem("sg-dismissed"); } catch (_) {}   // a dismissed banner stays dismissed on reload
+document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+  filter = b.dataset.filter;
+  document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  renderLog();
+}));
+$("console").addEventListener("toggle", renderConsole);
+setInterval(() => { renderChips(); renderNow(); renderTape(); }, 5000);   // "x s ago" and the sliding tape
+render();
+connect();
+</script>
+</body>
+</html>

@@ -29,8 +29,14 @@ from basestation.voice.settings import dashboard_config, voice_config
 TITLES = {"fall": "Possible fall", "inactivity": "Long inactivity"}
 
 
+def _no_report(kind: str, **data) -> None:
+    pass
+
+
 def handle_event(reason: str, typed: bool, cloud: Cloud, detector: str = "typed demo",
-                 source: str = "typed in the demo") -> str:
+                 source: str = "typed in the demo", report=_no_report) -> str:
+    """report(kind, **data) is told each step (the watch_bridge test dashboard uses it):
+    checkin_start, attempt, llm (one per reply, whatever it was sorted as), checkin_error, telegram."""
     cfg = voice_config()
     max_attempts = 1 + int(cfg["retries"])
     budget_s = float(cfg["check_in_total_timeout_s"])
@@ -40,15 +46,20 @@ def handle_event(reason: str, typed: bool, cloud: Cloud, detector: str = "typed 
     event_id = new_id()
     cloud.insert("events", {"id": event_id, "t": now_iso(), "type": reason, "detector": detector, "status": "open"})
     cloud.step(event_id, f"{title} reported ({source})")
+    report("checkin_start", reason=reason, source=source)
 
     for attempt in range(1, max_attempts + 1):
         print(f"\n[check-in] reason={reason} attempt={attempt}")
         cloud.step(event_id, "Base station asked “Are you okay?”" if attempt == 1 else "No clear reply, asked again")
+        report("attempt", attempt=attempt)
         try:
             rec = check_in(reason, attempt, typed=typed)
         except Exception as e:                   # e.g. the watch's mic dropped out over USB
             print(f"[check-in] FAILED: {e}")
-            return alert(cloud, event_id, title, "the voice check-in failed", "")
+            report("checkin_error", attempt=attempt, error=str(e))
+            return alert(cloud, event_id, title, "the voice check-in failed", "", report)
+        report("llm", **{k: rec[k] for k in ("attempt", "transcript", "language", "reply", "used_fallback",
+                                             "fallback_reason", "stt_s", "llm_s", "total_s", "mode")})
         cloud.insert("checkins", {
             "id": new_id(), "event_id": event_id, "t": now_iso(), "attempt": attempt,
             "transcript": rec["transcript"], "reply": rec["reply"], "used_fallback": rec["used_fallback"],
@@ -65,23 +76,24 @@ def handle_event(reason: str, typed: bool, cloud: Cloud, detector: str = "typed 
             print("[rules] User says they are OK → no alert.")
             return "no_alert"
         if rec["reply"] == "help":
-            return alert(cloud, event_id, title, "asked for help", heard)
+            return alert(cloud, event_id, title, "asked for help", heard, report)
 
         elapsed = time.perf_counter() - start
         if attempt >= max_attempts or elapsed >= budget_s:
             break
         print(f"[rules] No clear reply ({elapsed:.0f}s used of {budget_s:.0f}s) → asking again.")
 
-    return alert(cloud, event_id, title, "no reply to check-in", "")
+    return alert(cloud, event_id, title, "no reply to check-in", "", report)
 
 
-def alert(cloud: Cloud, event_id: str, title: str, why: str, heard: str) -> str:
+def alert(cloud: Cloud, event_id: str, title: str, why: str, heard: str, report=_no_report) -> str:
     dash = dashboard_config()
     text = (f"⚠️ SilverGuard: {title.lower()} at {datetime.now():%H:%M}, {why}."
             + (f" They said: “{heard}”." if heard else "")
             + f"\nPlease check on {dash['elder_name']}."
             + (f"\nDashboard: {dash['url']}" if dash.get("url") else ""))
     sent, info = telegram.send_alert(text)       # Telegram first: the spoken line takes seconds
+    report("telegram", sent=sent, info=info, why=why)
     speak.say_line("alert")
     cloud.update("events", event_id, {"alerted_at": now_iso()})
     cloud.step(event_id, "Caregiver alerted on Telegram" if sent else f"Telegram alert not sent ({info}); dashboard only")

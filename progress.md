@@ -196,6 +196,7 @@ Last full review: **2026-11-17** (last change: 2026-11-26)
 - Startup prints Watch / Telegram alerts / Online dashboard ON/OFF.
 - On `FALL DETECTED` or `# EVENT FALL` it calls `demo.handle_event("fall", detector="ESP32-SpeakerUSBVer v0.5 (USB)")` (help / no reply / failed check-in → Telegram alert), then clears the buffer and sends `r` so the watch resumes.
 - **Safety:** if the watch is unplugged (`SerialException`), a Telegram message tells the caregiver that falls are not being detected.
+- **Local test dashboard** (added 2026-12-02, `basestation/bridge_dashboard/`): opens `http://localhost:8765/` at startup with current activity, activity log, fall banner and every reply the LLM sorted. `--no-browser` / `--no-dashboard` / `--dashboard-port`. Try it without a watch: `python -m basestation.bridge_dashboard`.
 - Firmware: `Melv-Codes/ESP32-SpeakerUSBVer/ESP32-SpeakerUSBVer.ino`. Arduino Serial Monitor must be closed.
 - `Melv-Codes/` is the groupmate's folder and is **not edited** by us; his `usb_voice_bridge.py` stays as his reference version.
 
@@ -346,6 +347,15 @@ Built to the spec "small 1D CNN vs random forest on Capture-24, fairly compared"
 ---
 
 ## Part C. Change log (newest first)
+
+### 2026-12-02: Local test dashboard for watch_bridge
+- `basestation/bridge_dashboard/`: **new**. A web page served by the bridge itself at `http://localhost:8765/` (this computer only; Python standard library, Server-Sent Events, nothing new to install). Shows: a **banner** when a fall is detected that follows the check-in step by step (asked → heard "…" → sorted as ok / needs help / no clear reply → Telegram → finished) and stays until dismissed; **Right now** (30 s activity level with the model's 4 probabilities, still/moving + peak g every 0.5 s, a 30-minute tape with fall marks); **What the LLM heard** (every reply, whatever it was sorted as, with Claude vs keyword backup and timings); **Activity log** (levels, still/moving changes, spikes, falls, rejected bumps, taps on the watch, filterable); **This session** counters (falls, rejects, check-ins, replies, alerts, battery, dropped samples); and the raw **watch console**.
+  - `parse.py`: reads the lines all three watch sketches print (readable and `RAW_STREAM`).
+  - `server.py`: `Hub` (event history for newly opened tabs, fan-out, session log to `data/raw/bridge_sessions/<time>.jsonl`, git-ignored because transcripts are personal) + the HTTP server.
+  - `index.html`: the page. `__main__.py`: `python -m basestation.bridge_dashboard` plays made-up data to try it without a watch.
+- `basestation/voice/watch_bridge.py`: starts the dashboard and feeds it every watch line, the check-in steps, the outcome and a lost watch. New flags `--dashboard-port`, `--no-browser`, `--no-dashboard`. If the port is taken the bridge still runs, without the dashboard.
+- `basestation/voice/demo.py`: `handle_event` / `alert` take an optional `report(kind, **data)` callback (checkin_start, attempt, llm, checkin_error, telegram). Default does nothing, so `demo.py` behaves as before.
+- `tests/test_bridge_dashboard.py`: **new**, 18 tests (parser on the firmware's exact lines, hub, HTTP stream, the report hook). `pytest tests`: 116 passed.
 
 ### 2026-11-26: Activity folder renamed to `notebooks/still-moving-DL/`, merged into `main`
 - `notebooks/DEEPDEEPDEEP_learning/` → `notebooks/still-moving-DL/` (committed as a rename). References updated in `tests/HOW_TO_RECORD.md`, `export/sg_xgb.h`, `Whats-Next.md` and this file.
