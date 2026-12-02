@@ -1,0 +1,3 @@
+features,recall (95% range),false alarms/h (95% range),falls caught
+"accel + gyro (14, watch now)",91.6% (87.8% to 95.0%),102 (77 to 130),497/523
+accel only (8),91.3% (88.0% to 94.3%),107 (82 to 135),500/523

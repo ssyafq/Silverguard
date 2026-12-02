@@ -1,0 +1,7 @@
+reject if min |a| before >,FallAllD falls,FallAllD false alarms/h,WEDA falls (young),WEDA false alarms/h young,WEDA false alarms/h older
+0.7,394/523,27.9,255/350,79.7,27.4
+0.75,418/523,29.7,273/350,85.9,31.6
+0.8,436/523,32.2,289/350,91.0,38.0
+0.85,444/523,34.0,298/350,96.6,46.4
+0.9,455/523,34.9,306/350,101.1,50.6
+0.95,460/523,35.8,316/350,104.0,54.8

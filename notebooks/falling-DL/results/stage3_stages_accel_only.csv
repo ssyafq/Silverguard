@@ -1,0 +1,5 @@
+stage,FallAllD falls,FallAllD any alarm in fall rec,FallAllD false alarms/h,WEDA falls (young),WEDA false alarms/h young,WEDA false alarms/h older
+1. spike > 2.5 g,480/523,510/523,108.0,331/350,233.9,156.0
+2. + forest (8 accel features),495/523,505/523,61.7,330/350,154.8,118.1
+3. + wrist turned > 20°,463/523,474/523,38.5,325/350,109.6,63.3
+4. + fall motion (dip only),444/523,458/523,34.0,298/350,96.6,46.4

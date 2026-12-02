@@ -1,0 +1,6 @@
+# cached FallAllD windows made by common.load_fallalld(), never pushed
+processed/
+# large per-window prediction files: the notebooks remake them
+results/*.npz
+__pycache__/
+.ipynb_checkpoints/

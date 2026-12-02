@@ -1,0 +1,115 @@
+subject,fall_windows,tp,tp_any,fp,hours,adl_recs,adl_recs_alarmed,extra,dataset,pipeline
+1,73,70,71,4,0.9055555555555556,163,4,6,FallAllD,watch now (accel + gyro)
+2,55,43,44,35,1.0222222222222221,184,30,5,FallAllD,watch now (accel + gyro)
+3,65,59,60,19,0.9833333333333334,177,17,3,FallAllD,watch now (accel + gyro)
+4,0,0,0,24,0.5999999999999999,108,21,0,FallAllD,watch now (accel + gyro)
+5,53,43,44,46,0.9055555555555556,163,34,6,FallAllD,watch now (accel + gyro)
+6,71,60,63,50,0.9055555555555556,163,40,18,FallAllD,watch now (accel + gyro)
+9,56,49,50,53,0.9,162,42,7,FallAllD,watch now (accel + gyro)
+10,0,0,0,21,0.8833333333333333,159,19,0,FallAllD,watch now (accel + gyro)
+11,0,0,0,51,0.8611111111111112,155,36,0,FallAllD,watch now (accel + gyro)
+12,0,0,0,27,0.9055555555555556,163,22,0,FallAllD,watch now (accel + gyro)
+13,22,22,22,21,0.6499999999999998,117,21,5,FallAllD,watch now (accel + gyro)
+14,62,57,57,43,0.9055555555555556,163,36,5,FallAllD,watch now (accel + gyro)
+15,66,61,62,34,0.6388888888888887,115,27,11,FallAllD,watch now (accel + gyro)
+1,73,68,68,5,0.9055555555555556,163,5,5,FallAllD,"accel only, dip check"
+2,55,43,45,20,1.0222222222222221,184,20,9,FallAllD,"accel only, dip check"
+3,65,56,58,16,0.9833333333333334,177,16,2,FallAllD,"accel only, dip check"
+4,0,0,0,22,0.5999999999999999,108,18,0,FallAllD,"accel only, dip check"
+5,53,42,44,31,0.9055555555555556,163,29,4,FallAllD,"accel only, dip check"
+6,71,57,60,46,0.9055555555555556,163,36,16,FallAllD,"accel only, dip check"
+9,56,46,47,47,0.9,162,39,4,FallAllD,"accel only, dip check"
+10,0,0,0,19,0.8833333333333333,159,16,0,FallAllD,"accel only, dip check"
+11,0,0,0,43,0.8611111111111112,155,34,0,FallAllD,"accel only, dip check"
+12,0,0,0,30,0.9055555555555556,163,26,0,FallAllD,"accel only, dip check"
+13,22,21,22,22,0.6499999999999998,117,22,7,FallAllD,"accel only, dip check"
+14,62,57,57,41,0.9055555555555556,163,34,3,FallAllD,"accel only, dip check"
+15,66,54,57,34,0.6388888888888887,115,28,12,FallAllD,"accel only, dip check"
+1,73,70,71,5,0.9055555555555556,163,5,6,FallAllD,"accel only, no stage 4"
+2,55,45,47,28,1.0222222222222221,184,27,9,FallAllD,"accel only, no stage 4"
+3,65,56,58,19,0.9833333333333334,177,17,2,FallAllD,"accel only, no stage 4"
+4,0,0,0,25,0.5999999999999999,108,20,0,FallAllD,"accel only, no stage 4"
+5,53,44,45,39,0.9055555555555556,163,32,4,FallAllD,"accel only, no stage 4"
+6,71,60,62,54,0.9055555555555556,163,42,17,FallAllD,"accel only, no stage 4"
+9,56,48,49,53,0.9,162,41,5,FallAllD,"accel only, no stage 4"
+10,0,0,0,24,0.8833333333333333,159,20,0,FallAllD,"accel only, no stage 4"
+11,0,0,0,44,0.8611111111111112,155,35,0,FallAllD,"accel only, no stage 4"
+12,0,0,0,30,0.9055555555555556,163,26,0,FallAllD,"accel only, no stage 4"
+13,22,21,22,26,0.6499999999999998,117,24,7,FallAllD,"accel only, no stage 4"
+14,62,57,57,43,0.9055555555555556,163,35,4,FallAllD,"accel only, no stage 4"
+15,66,62,63,36,0.6388888888888887,115,30,12,FallAllD,"accel only, no stage 4"
+1,25,24,24,16,0.13734444444444444,33,13,1,WEDA,watch now (accel + gyro)
+2,25,24,25,17,0.14386666666666667,33,13,9,WEDA,watch now (accel + gyro)
+3,25,25,25,13,0.10476111111111111,33,12,0,WEDA,watch now (accel + gyro)
+4,25,22,24,17,0.10157777777777778,33,15,5,WEDA,watch now (accel + gyro)
+5,25,25,25,23,0.1620888888888889,33,19,6,WEDA,watch now (accel + gyro)
+6,25,25,25,10,0.12965000000000002,33,9,2,WEDA,watch now (accel + gyro)
+7,25,23,24,11,0.13412777777777776,33,10,2,WEDA,watch now (accel + gyro)
+8,25,25,25,19,0.15315555555555554,33,15,4,WEDA,watch now (accel + gyro)
+9,25,25,25,16,0.12291666666666666,33,10,0,WEDA,watch now (accel + gyro)
+10,25,25,25,12,0.1258277777777778,33,12,0,WEDA,watch now (accel + gyro)
+11,25,20,23,14,0.1247111111111111,33,11,4,WEDA,watch now (accel + gyro)
+12,25,23,23,17,0.10072222222222223,33,16,1,WEDA,watch now (accel + gyro)
+13,25,17,25,14,0.10756666666666666,33,11,14,WEDA,watch now (accel + gyro)
+14,25,22,23,15,0.1217111111111111,33,15,4,WEDA,watch now (accel + gyro)
+21,0,0,0,6,0.04337777777777777,12,5,0,WEDA,watch now (accel + gyro)
+22,0,0,0,5,0.04111666666666667,11,3,0,WEDA,watch now (accel + gyro)
+23,0,0,0,5,0.05491666666666666,15,4,0,WEDA,watch now (accel + gyro)
+24,0,0,0,0,0.05351666666666667,16,0,0,WEDA,watch now (accel + gyro)
+25,0,0,0,2,0.030961111111111113,10,2,0,WEDA,watch now (accel + gyro)
+26,0,0,0,2,0.04173333333333333,16,2,0,WEDA,watch now (accel + gyro)
+27,0,0,0,5,0.04441666666666667,15,4,0,WEDA,watch now (accel + gyro)
+28,0,0,0,6,0.049416666666666664,16,5,0,WEDA,watch now (accel + gyro)
+29,0,0,0,4,0.03938888888888889,16,3,0,WEDA,watch now (accel + gyro)
+30,0,0,0,3,0.03357777777777778,15,3,0,WEDA,watch now (accel + gyro)
+31,0,0,0,0,0.04187777777777778,15,0,0,WEDA,watch now (accel + gyro)
+1,25,22,22,9,0.13734444444444444,33,9,1,WEDA,"accel only, dip check"
+2,25,20,21,16,0.14386666666666667,33,13,6,WEDA,"accel only, dip check"
+3,25,25,25,14,0.10476111111111111,33,12,0,WEDA,"accel only, dip check"
+4,25,20,21,11,0.10157777777777778,33,11,3,WEDA,"accel only, dip check"
+5,25,22,22,14,0.1620888888888889,33,13,1,WEDA,"accel only, dip check"
+6,25,15,16,4,0.12965000000000002,33,4,2,WEDA,"accel only, dip check"
+7,25,24,24,10,0.13412777777777776,33,9,0,WEDA,"accel only, dip check"
+8,25,23,25,20,0.15315555555555554,33,17,5,WEDA,"accel only, dip check"
+9,25,21,21,9,0.12291666666666666,33,7,0,WEDA,"accel only, dip check"
+10,25,23,23,13,0.1258277777777778,33,12,0,WEDA,"accel only, dip check"
+11,25,22,23,10,0.1247111111111111,33,10,1,WEDA,"accel only, dip check"
+12,25,23,23,16,0.10072222222222223,33,15,0,WEDA,"accel only, dip check"
+13,25,17,25,12,0.10756666666666666,33,10,13,WEDA,"accel only, dip check"
+14,25,21,22,13,0.1217111111111111,33,13,4,WEDA,"accel only, dip check"
+21,0,0,0,5,0.04337777777777777,12,4,0,WEDA,"accel only, dip check"
+22,0,0,0,2,0.04111666666666667,11,1,0,WEDA,"accel only, dip check"
+23,0,0,0,4,0.05491666666666666,15,4,0,WEDA,"accel only, dip check"
+24,0,0,0,0,0.05351666666666667,16,0,0,WEDA,"accel only, dip check"
+25,0,0,0,1,0.030961111111111113,10,1,0,WEDA,"accel only, dip check"
+26,0,0,0,1,0.04173333333333333,16,1,0,WEDA,"accel only, dip check"
+27,0,0,0,3,0.04441666666666667,15,3,0,WEDA,"accel only, dip check"
+28,0,0,0,2,0.049416666666666664,16,2,0,WEDA,"accel only, dip check"
+29,0,0,0,3,0.03938888888888889,16,3,0,WEDA,"accel only, dip check"
+30,0,0,0,1,0.03357777777777778,15,1,0,WEDA,"accel only, dip check"
+31,0,0,0,0,0.04187777777777778,15,0,0,WEDA,"accel only, dip check"
+1,25,24,24,15,0.13734444444444444,33,13,1,WEDA,"accel only, no stage 4"
+2,25,23,24,16,0.14386666666666667,33,13,6,WEDA,"accel only, no stage 4"
+3,25,25,25,15,0.10476111111111111,33,13,0,WEDA,"accel only, no stage 4"
+4,25,22,23,12,0.10157777777777778,33,12,3,WEDA,"accel only, no stage 4"
+5,25,25,25,19,0.1620888888888889,33,17,5,WEDA,"accel only, no stage 4"
+6,25,25,25,9,0.12965000000000002,33,9,2,WEDA,"accel only, no stage 4"
+7,25,24,24,11,0.13412777777777776,33,10,0,WEDA,"accel only, no stage 4"
+8,25,23,25,20,0.15315555555555554,33,17,5,WEDA,"accel only, no stage 4"
+9,25,25,25,10,0.12291666666666666,33,8,0,WEDA,"accel only, no stage 4"
+10,25,25,25,13,0.1258277777777778,33,12,0,WEDA,"accel only, no stage 4"
+11,25,22,23,10,0.1247111111111111,33,10,3,WEDA,"accel only, no stage 4"
+12,25,23,23,17,0.10072222222222223,33,16,1,WEDA,"accel only, no stage 4"
+13,25,17,25,12,0.10756666666666666,33,10,14,WEDA,"accel only, no stage 4"
+14,25,22,23,15,0.1217111111111111,33,15,5,WEDA,"accel only, no stage 4"
+21,0,0,0,5,0.04337777777777777,12,4,0,WEDA,"accel only, no stage 4"
+22,0,0,0,5,0.04111666666666667,11,3,0,WEDA,"accel only, no stage 4"
+23,0,0,0,4,0.05491666666666666,15,4,0,WEDA,"accel only, no stage 4"
+24,0,0,0,0,0.05351666666666667,16,0,0,WEDA,"accel only, no stage 4"
+25,0,0,0,2,0.030961111111111113,10,1,0,WEDA,"accel only, no stage 4"
+26,0,0,0,3,0.04173333333333333,16,3,0,WEDA,"accel only, no stage 4"
+27,0,0,0,4,0.04441666666666667,15,3,0,WEDA,"accel only, no stage 4"
+28,0,0,0,2,0.049416666666666664,16,2,0,WEDA,"accel only, no stage 4"
+29,0,0,0,4,0.03938888888888889,16,3,0,WEDA,"accel only, no stage 4"
+30,0,0,0,1,0.03357777777777778,15,1,0,WEDA,"accel only, no stage 4"
+31,0,0,0,0,0.04187777777777778,15,0,0,WEDA,"accel only, no stage 4"

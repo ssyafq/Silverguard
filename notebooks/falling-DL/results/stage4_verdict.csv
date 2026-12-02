@@ -1,0 +1,7 @@
+model,dataset,falls caught vs forest (95% range),false alarms/h vs forest (95% range),at least as many falls,fewer false alarms (range below 0)
+XGBoost,FallAllD,+1.1% (-0.4% to +2.7%),+0.5 (-1.9 to +3.0),True,False
+XGBoost,WEDA,-0.6% (-2.0% to +1.2%),+2.2 (-4.6 to +9.0),False,False
+XGBoost,=> replaces the forest?,,,False,
+1D CNN,FallAllD,+0.8% (-0.3% to +2.0%),-3.2 (-8.3 to +1.5),True,False
+1D CNN,WEDA,-6.9% (-9.9% to -3.4%),-16.0 (-26.5 to -4.6),False,True
+1D CNN,=> replaces the forest?,,,False,
