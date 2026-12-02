@@ -21,7 +21,7 @@
 | Objective | Scope | Owner |
 |---|---|---|
 | **Obj 1** · Watch hardware | ESP32-C3 + MPU-6050, I2S mic + speaker amp, power, housing, Wi-Fi link to the server | Groupmate(s) |
-| **Obj 2** · Event detection + dashboard | Fall + still/moving models (on the watch), Firestore data (moving from Supabase), Streamlit caregiver dashboard, "can't see" / dropout handling | **Syafiq (me)** |
+| **Obj 2** · Event detection + dashboard | Fall + still/moving models (on the watch), Firestore (Firebase) data, Streamlit caregiver dashboard, "can't see" / dropout handling | **Syafiq (me)** |
 | **Obj 3** · Voice check-in + rules engine | Google Cloud Run server: speech-to-text → Claude → text-to-speech, English/Mandarin, check-in dialogue, rules that decide alerts, Telegram | Groupmate(s) |
 | **Obj 4** · Evaluation | Own recordings, detection metrics, false alarms/hour, fall → alert time, dialogue errors, usability, privacy check | **Syafiq (me)** |
 
@@ -49,8 +49,8 @@ mic: records reply ── Wi-Fi ──►   │
                                   └── help / no reply ──► Telegram bot ──► caregiver's phone
 ```
 
-- **The server is Google Cloud Run** (Singapore, `asia-southeast1`), decided 2026-11-20 to replace Railway; not built yet. "Base station" in folder names means this server. There is no laptop or home hub in the design.
-- **Data is Firestore** (Firebase), decided 2026-11-20 to replace Supabase. **Migration in progress:** the code in `basestation/sync/` and `basestation/dashboard/data.py` still talks to Supabase until it is ported.
+- **The server is Google Cloud Run** (Singapore, `asia-southeast1`), decided 2026-11-20 to replace Railway. First version: `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py` + `Dockerfile` (Obj 3, 2026-11-25): `GET /health`, `GET /prompt/<name>` (16 kHz PCM prompt), `POST /checkin` (raw 16 kHz 16-bit mono PCM from the watch mic → STT → Claude → rules → Telegram, spoken PCM reply back). "Base station" in folder names means this server. There is no laptop or home hub in the design.
+- **Data is Firestore (Firebase). Supabase is no longer used** (dropped 2026-11-20). Any Supabase code still in the repo (`basestation/sync/`, `basestation/dashboard/data.py`, the logging step in `wifi_server.py`) is **legacy**: port it to Firestore or delete it, don't build on it.
 - Cloud Run only accepts **HTTPS**, so the watch must use `WiFiClientSecure`. Cloud Run sleeps when idle; a cold start after a fall must not delay the check-in (keep one instance warm or use cloud STT, see §7).
 - **The watch does the detection itself.** Firmware v0.4 runs the fall model and the still/moving model in C on the ESP32-C3, and needs no internet for that. The server only handles the voice part and the alerts.
 - **Two kinds of model, not two LLMs:** the watch runs small classifiers (random forests). The voice side is a cascaded pipeline (STT → LLM → TTS). Don't call the classifier an LLM.
@@ -90,9 +90,9 @@ t_ms,ax,ay,az,gx,gy,gz
 ```
 Implemented by `basestation/voice/checkin.py` (`run_check_in`).
 
-### Server → Firestore (migration in progress)
-Same data as the current Supabase tables in `basestation/sync/schema.sql`: `events`, `checkins`, `event_steps`, `status` (heartbeat), `activity_minutes`. The dashboard only reads these (plus the acknowledge / resolve buttons).
-Planned Firestore layout (to finalise when porting):
+### Server → Firestore
+The same data the old Supabase schema held (`basestation/sync/schema.sql`, legacy): `events`, `checkins`, `event_steps`, `status` (heartbeat), `activity_minutes`. The dashboard only reads these (plus the acknowledge / resolve buttons).
+Firestore layout:
 - `events/{id}` with subcollections `checkins/` and `steps/` (avoids Firestore's 30-value `in` limit).
 - `status/current`: one heartbeat document.
 - `activity_days/{YYYY-MM-DD}`: **one document per day** holding the 1,440 minutes, not one per minute. Firestore bills per document read (free tier 50k/day); 7 days of per-minute docs would be ~10k reads per dashboard load.
@@ -119,6 +119,13 @@ Stages 3–4 were added after testing on the prototype, where hitting the table 
 | Logistic regression | 99% | ~48 | 73/73 |
 | Random forest | 97% | ~30 | 73/73 |
 | Random forest, 30 trees (on watch) | 94% | ~86 | 73/73 |
+| Same, **leave one person out (all 13)** | **91.6%** (87.8–95.0%) | **102** (77–130) | 497/523 |
+
+**Whole watch pipeline** (all 4 stages, 5 s lockout, counted as events; FallAllD leave one person out): **464/523 falls (88.7%), 38.7 false alarms per hour** of daily activity. Accel only without stage 4 does the same (and better on WEDA-FALL), so the gyro may not be needed (`notebooks/falling-DL/stage3_on_device_pipeline.ipynb`).
+
+**Other stage 2 models** (accel only, same pipeline and tests): XGBoost, a 1D CNN and an RBF SVM all land within a few falls and a few false alarms per hour of the forest; none beats it on both FallAllD and WEDA-FALL, so the forest stays (`stage4_xgb_cnn.ipynb`, `stage5_svm.ipynb`).
+
+The rows above use one split (people 1, 11, 12), whose 73 falls are all person 1's: only 9 of 13 people recorded falls. The cross-validated row is the one to quote (`notebooks/falling-DL/stage1_cv_by_person.ipynb`).
 
 - Gyroscope helps a little (~10–17% fewer false alarms).
 - WEDA-FALL (different smartwatch): 322–340/350 falls caught, but false alarms 4–8× higher. That's **domain shift**, so testing on our own watch matters most.
@@ -142,7 +149,7 @@ Stages 3–4 were added after testing on the prototype, where hitting the table 
 
 ## 6. Dashboard (Obj 2)
 
-**Streamlit app on Streamlit Community Cloud** (private, password-protected), reading from **Firestore** (still Supabase in code until ported). Built from `basestation/dashboard/Caregiver dashboard@1x.png`.
+**Streamlit app on Streamlit Community Cloud** (private, password-protected), reading from **Firestore** (Firebase). Built from `basestation/dashboard/Caregiver dashboard@1x.png`.
 
 - Shows the alert banner, today's activity, event log, event detail (what the voice check-in did), and system health. Works on a phone.
 - **Red "Can't see" state** when the heartbeat or watch data stops. A dead device must never look like "all fine".
@@ -216,7 +223,7 @@ Final deadline: report, poster and video by ~7 Feb 2027 (presentation the week o
 ├── firmware/             # watch code + models in C
 ├── basestation/          # = the server side (name kept from early on)
 │   ├── voice/            # STT → Claude → TTS, keyword backup, check-in
-│   ├── sync/             # cloud schema + uploader (Supabase → Firestore port pending)
+│   ├── sync/             # cloud uploader + schema (Firestore; old Supabase code is legacy)
 │   ├── alerts/           # Telegram
 │   ├── dashboard/        # Streamlit app + setup README
 │   ├── detection/ ingest/ rules/   # placeholders
@@ -242,7 +249,7 @@ Final deadline: report, poster and video by ~7 Feb 2027 (presentation the week o
 
 ## 12. Status (update every session)
 
-**As of 20 Nov 2026:**
+**As of 2 Dec 2026:**
 
 | Piece | Status | Notes |
 |---|---|---|
@@ -252,12 +259,12 @@ Final deadline: report, poster and video by ~7 Feb 2027 (presentation the week o
 | Voice brain (Claude) | Done | 41/41 test replies; keyword backup |
 | Speak / listen loop | Working | Proven on a laptop; moving to server + watch |
 | Speaker + mic on the watch | Not started | Obj 1 |
-| Cloud Run server | Not started | Replaces Railway (2026-11-20); reuses voice, backup, sync and alert code |
-| Firestore | Not started | Replaces Supabase (2026-11-20); Supabase uploader + dashboard source to port |
+| Cloud Run server | Started | `wifi_server.py` + `Dockerfile` (Obj 3, 2026-11-25); reuses voice, backup and alert code |
+| Firestore (Firebase) | In use | Supabase dropped; remaining Supabase code in the repo is legacy to port/remove |
 | Telegram alerts | Working | Code ready; bot to create |
 | Caregiver dashboard | Done | Live on sample data; real data once the server sends it |
 
-**Next two weeks:** record own data; agree the watch ↔ server message format; pick a cloud STT; order/wire the I2S mic + amp; create the Firebase project (Singapore) and port the uploader + dashboard to Firestore; start the Cloud Run server with a fake watch; ask the supervisor about ethics approval.
+**Next two weeks:** record own data; agree the watch ↔ server message format; pick a cloud STT; order/wire the I2S mic + amp; point the uploader, dashboard and Cloud Run server at Firestore and remove the Supabase code; test the Cloud Run server with a fake watch; ask the supervisor about ethics approval.
 
 **Open decisions:**
 - [x] LLM: Claude Haiku 5.5 (keyword backup offline)
@@ -282,3 +289,4 @@ Add one or two lines per session: date, what was done, what's next.
 - **2026-11-10** — Voice check-in pipeline built and tested on a laptop (`basestation/voice/`: faster-whisper, Claude Haiku 5.5 + keyword backup, edge-tts + pyttsx3). Caregiver dashboard built from the PNG (Streamlit), Supabase uploader with offline outbox, Telegram alerts. 97 tests pass (LLM 41/41). Pushed to the private GitHub repo.
 - **2026-11-11** — Wrote `docs/SilverGuard_Progress_Update.docx` for the team. Rewrote this file to match: watch with its own speaker + mic, Railway server, detection on the watch (firmware v0.4), roadmap phases A–F. Next: own recordings, agree the watch ↔ server format, choose cloud STT, start the Railway server.
 - **2026-11-20** — Team agreed to drop Railway and Supabase: server moves to **Google Cloud Run**, data to **Firestore (Firebase)**. Updated this file (decision only; code still uses Supabase). Next: create the Firebase project, port `sync/uploader.py` and `dashboard/data.py` to Firestore, HTTPS on the watch.
+- **2026-12-02** — Updated this file: Supabase is **no longer used**; data is Firestore (Firebase), server is Google Cloud Run (first version `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py`). Leftover Supabase code is legacy. Next: port `sync/uploader.py`, `dashboard/data.py` and the server's logging to Firestore.

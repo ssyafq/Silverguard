@@ -53,6 +53,7 @@ only, and check the C code against Python before anything goes on the watch.
       labels
 - [ ] Put the calibration (per-axis offset + gain, replacing the single `acc_scale`) and the axis setup
       (`to_model_frame`) into the firmware
+- [x] Added to `firmware/Esp32Watch_NewModel/` (Waveshare watch, 2026-12-01), on core 0, with the accel-only fall model. Still to do: flash and measure it.
 - [ ] Add `export/sg_xgb*.h` to the firmware (Stage 8, section 5). Measure `sg_features` time with `micros()` on
       the ESP32-C3, and flash use with the partition in use
 - [ ] Decide with the team whether it replaces or runs next to `har_model.h`
@@ -69,12 +70,24 @@ only, and check the C code against Python before anything goes on the watch.
 The current numbers come from one split of FallAllD and an external test on WEDA-FALL. Before improving anything,
 measure it properly, the way the activity model was measured:
 
-- [ ] **Cross-validation by person** on FallAllD (every person tested once), with recall and false alarms per hour
-      per fold, and 95% ranges from resampling people
-- [ ] **Each stage's contribution:** spike only → + forest → + wrist turn → + falling motion. How many falls each
-      stage loses, how many false alarms each removes
-- [ ] **The full on-device pipeline** (`confirm_stage_eval.py` already simulates it) on FallAllD, WEDA-FALL and
-      UMAFall (UMAFall's wrist is only about 20 Hz: check whether that's usable)
+- [x] **Cross-validation by person** on FallAllD (every person tested once), with recall and false alarms per hour
+      per fold, and 95% ranges from resampling people. Done 2026-11-27 in `notebooks/falling-DL/stage1_cv_by_person.ipynb`:
+      **91.6% recall (87.8–95.0%), 102 false alarms/h (77–130), 497/523 falls**, against 94% / ~86 / 73/73 on the old
+      split. The old split's 73 falls were all one person's (only 9 of 13 people recorded falls). 13 falls never pass
+      the 2.5 g trigger
+- [x] **Each stage's contribution:** spike only → + forest → + wrist turn → + falling motion. How many falls each
+      stage loses, how many false alarms each removes. Done 2026-11-27 (`falling-DL/stage3_on_device_pipeline.ipynb`):
+      the forest halves false alarms, the wrist turn removes a third more but costs 33 FallAllD falls, the
+      falling-motion stage does almost nothing on the datasets
+- [x] **The full on-device pipeline** on FallAllD and WEDA-FALL (`falling-DL/pipeline.py`, copies the firmware).
+      Watch now: **464/523 falls (88.7%), 38.7 false alarms/h** on FallAllD; 325/350, 121 /h young, 80 /h older on
+      WEDA. **Accel only, no stage 4 is as good on FallAllD and better on WEDA**; a dip-only stage 4 loses falls
+- [x] UMAFall (its wrist is only about 20 Hz: check whether that's usable). Checked 2026-11-30 in
+      `falling-DL/eda_umafall.ipynb`: FallAllD's falls taken down to 20 Hz lose about 19% of their peak and drop from
+      97.5% to 88.9% over the 2.5 g trigger, so **usable for false alarms and as a rough check, not for a recall
+      number**. Its gyro also stops at ±250 deg/s, and its falls come from 13 people aged 14–28
+- [ ] Firmware: start the 5 s lockout only on a confirmed alarm (a rejected early spike can block the real
+      impact: 1–3 FallAllD falls)
 - [ ] **False alarms in a real day.** FallAllD's "daily activities" are short scripted clips. Run the spike + forest
       + wrist-turn stages over **Capture-24** (151 real days, wrist, no gyro) and GOTOV to count **false alarms per
       day** of normal life. The gyro-based stage can't run there (no gyro), so report what's possible and say so.
@@ -101,12 +114,14 @@ measure it properly, the way the activity model was measured:
 
 Try, in this order, keeping a fixed FallAllD test set and WEDA-FALL as the external check:
 
-- [ ] **XGBoost** on the current 14 features (it beat the forest on activity, with a smaller model)
+- [x] **XGBoost**, a **1D CNN** and an **SVM** baseline against the forest, accel only, done 2026-12-01
+      (`falling-DL/stage4_xgb_cnn.ipynb`, `stage5_svm.ipynb`). **None replaces the forest** under the rule below:
+      XGBoost ties; the CNN has fewer false alarms but loses 24 WEDA falls; the SVM wins on FallAllD but not on
+      WEDA (and is worse for WEDA's older people). The stage 2 model is not the bottleneck
 - [ ] **New features:** a free-fall dip before the impact (|a| well below 1 g), the size of the turn, how still the
       wrist is 1–2 s after, impact sharpness. Check each adds something, one group at a time
-- [ ] **A small 1D CNN** on 2.5–5 s of raw magnitude (and gyro), under 50k numbers, trained on the 3060
-      (Keras on the PyTorch backend, as in `cv_cnn.ipynb`). On activity the CNN lost to the trees, but impacts are
-      short, sharp shapes, which is where CNNs can do well
+- [ ] Only if needed later: a CNN on a longer window (5 s) or with clipping at 4 g in training, to see whether
+      its WEDA loss is the sensor's 4 g limit
 - [ ] **Threshold choice:** pick the decision threshold for the recall you agreed (section 2), from training
       people only, and report the false alarms that come with it
 - [ ] Rule for keeping a new model, decided in advance: **at least as many falls caught, and fewer false alarms,

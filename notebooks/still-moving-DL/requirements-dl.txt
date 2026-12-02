@@ -26,4 +26,5 @@ ipykernel==7.4.0
 jupyter
 matplotlib==3.11.2      # plots in eda_capture24.ipynb
 ziglang==0.17.1         # C compiler, used to check the exported C model against Python
+emlearn==0.23.2         # exports scikit-learn forests to C (falling-DL/export_accel_fall_model.py)
 pyserial                # for record.py / capture_csv.py, if recording from this environment
