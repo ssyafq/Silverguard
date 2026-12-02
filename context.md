@@ -8,7 +8,7 @@
 
 **SilverGuard** is a final-semester Major Project (MP) at Temasek Polytechnic (Biomedical Engineering diploma), running Oct 2026 – Feb 2027. It is a team project.
 
-**Overall aim:** a wrist-worn safety watch for older adults. The watch (ESP32-C3 + MPU-6050, with its own **speaker and mic**) detects likely falls, **talks to the wearer** to check they are okay through a cloud voice assistant, and sends a *simulated* caregiver alert if they ask for help or don't reply.
+**Overall aim:** a wrist-worn safety watch for older adults. The watch (**Waveshare ESP32-S3-Touch-AMOLED-2.06**: QMI8658 motion sensor, touchscreen, its own **speaker and mic**; the first prototypes were an ESP32-C3 / ESP32 + MPU-6050) detects likely falls, **talks to the wearer** to check they are okay through a cloud voice assistant, and sends a *simulated* caregiver alert if they ask for help or don't reply.
 
 **Why voice:** many elderly users may not read or write, so the check-in must be spoken, not text.
 
@@ -20,7 +20,7 @@
 
 | Objective | Scope | Owner |
 |---|---|---|
-| **Obj 1** · Watch hardware | ESP32-C3 + MPU-6050, I2S mic + speaker amp, power, housing, Wi-Fi link to the server | Groupmate(s) |
+| **Obj 1** · Watch hardware | Waveshare ESP32-S3 watch (QMI8658, ES8311 speaker codec, ES7210 mic ADC), power, housing, Wi-Fi link to the server | Groupmate(s) |
 | **Obj 2** · Event detection + dashboard | Fall + still/moving models (on the watch), Firestore (Firebase) data, Streamlit caregiver dashboard, "can't see" / dropout handling | **Syafiq (me)** |
 | **Obj 3** · Voice check-in + rules engine | Google Cloud Run server: speech-to-text → Claude → text-to-speech, English/Mandarin, check-in dialogue, rules that decide alerts, Telegram | Groupmate(s) |
 | **Obj 4** · Evaluation | Own recordings, detection metrics, false alarms/hour, fall → alert time, dialogue errors, usability, privacy check | **Syafiq (me)** |
@@ -36,10 +36,11 @@ Four parts, plus a Telegram alert:
 ```
 WATCH (Obj 1 + 2)              SERVER on Cloud Run (Obj 3)             ONLINE (Obj 2)
 ─────────────────────          ─────────────────────────────           ─────────────────────
-MPU-6050 @ 50 Hz               receive event + audio clip              Firestore (Firebase)
+QMI8658 @ 50 Hz                receive event + audio clip              Firestore (Firebase)
    │                              │                                     events, check-ins,
-ESP32-C3 runs the models:        speech-to-text (cloud)                 status, activity
- fall (4 stages) + still/moving   │                                          ▲
+ESP32-S3 runs the models:        speech-to-text (cloud)                 status, activity
+ fall (3 stages), still/moving,   │                                          ▲
+ 30 s activity level              │                                          │
    │ fall detected                Claude Haiku 5.5 → ok / help / none        │
    ▼                              │                                     Streamlit dashboard
 speaker: "Are you okay?"         fixed rules decide alert ──────────►   (caregiver, private)
@@ -52,7 +53,9 @@ mic: records reply ── Wi-Fi ──►   │
 - **The server is Google Cloud Run** (Singapore, `asia-southeast1`), decided 2026-11-20 to replace Railway. First version: `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py` + `Dockerfile` (Obj 3, 2026-11-25): `GET /health`, `GET /prompt/<name>` (16 kHz PCM prompt), `POST /checkin` (raw 16 kHz 16-bit mono PCM from the watch mic → STT → Claude → rules → Telegram, spoken PCM reply back). "Base station" in folder names means this server. There is no laptop or home hub in the design.
 - **Data is Firestore (Firebase). Supabase is no longer used** (dropped 2026-11-20). Any Supabase code still in the repo (`basestation/sync/`, `basestation/dashboard/data.py`, the logging step in `wifi_server.py`) is **legacy**: port it to Firestore or delete it, don't build on it.
 - Cloud Run only accepts **HTTPS**, so the watch must use `WiFiClientSecure`. Cloud Run sleeps when idle; a cold start after a fall must not delay the check-in (keep one instance warm or use cloud STT, see §7).
-- **The watch does the detection itself.** Firmware v0.4 runs the fall model and the still/moving model in C on the ESP32-C3, and needs no internet for that. The server only handles the voice part and the alerts.
+- **How it runs today (2 Dec 2026):** the watch talks to a **laptop**, not yet to Cloud Run. `python -m basestation.voice.watch_bridge --host <watch IP>` connects over Wi-Fi (TCP port 3333), uses the watch's own speaker and mic, runs faster-whisper → Claude → rules → Telegram on the laptop, and serves a local test dashboard (`http://localhost:8765/`). The diagram above is the target.
+- **Cloud pieces so far:** the ingest service `silverguard-ingest` (`streaming/server/main.py`, deployed with `streaming/server/deploy.ps1`) is live and writes to Firestore, tested from a PC and an ESP32-C3 but not yet from the S3 watch. Melv's voice server (`wifi_server.py`) has a Dockerfile but no record of being deployed. The caregiver dashboard still reads sample data.
+- **The watch does the detection itself.** The current firmware, `firmware/Esp32Watch_NewModel/`, runs the fall model, the still/moving model and the 30 s activity model in C on the ESP32-S3, and needs no internet for that. The server only handles the voice part and the alerts. On a fall the watch also shows "I'M OK" / "NEED HELP" buttons with a 30 s countdown that escalates to help.
 - **Two kinds of model, not two LLMs:** the watch runs small classifiers (random forests). The voice side is a cascaded pipeline (STT → LLM → TTS). Don't call the classifier an LLM.
 - **Escalation is rule-based, never LLM-decided.** Claude only sorts the reply. The rules decide whether to alert.
 - Voice stays **cascaded** (not speech-to-speech) so transcripts can be logged, each stage tested on its own, and there's a fallback if one stage fails.
@@ -102,13 +105,16 @@ Firestore layout:
 
 ## 5. Detection design (Obj 2)
 
-**On the watch, every half second.** Only if all four stages say yes is a fall raised:
+**On the watch now (`firmware/Esp32Watch_NewModel/`), every half second.** Only if all three stages say yes is a fall raised:
 1. **Spike?** Acceleration magnitude above 2.5 g.
-2. **Model agrees?** 30-tree random forest says fall.
+2. **Model agrees?** 30-tree random forest on **8 accel-only features** says fall (vote share ≥ 0.233).
 3. **Wrist turned?** More than 20° after the spike.
-4. **Fell before?** The arm dropped or spun before the knock.
 
-Stages 3–4 were added after testing on the prototype, where hitting the table and putting the watch down used to set it off.
+A 5 s lockout follows each candidate. The gyro is read and recorded but no model uses it. A 4th stage ("fell before the knock") exists behind the switch `FALL_STAGE4`, **off** by default: on the datasets it did almost nothing, and its accel-only version loses real falls. Turn it on only if putting the watch down keeps alarming.
+
+**Earlier prototypes** (v0.4 / FinalPrototype, ESP32 + MPU-6050) ran 4 stages with a 14-feature accel + gyro forest; stage 4 there was "the arm dropped **and** spun before the knock". Stages 3–4 were added after testing on that prototype, where hitting the table and putting the watch down used to set it off. The switch to accel only and no stage 4 follows `notebooks/falling-DL/` Stage 3 (below).
+
+**Calibration on the watch:** hold BOOT 3 s, 6 positions (spoken instructions), per-axis offset + gain saved in flash. The activity model's **axes** still need hours of normal wear analysed with Stage 7 (`watch_setup.h`, `AXES_DONE`), not done yet.
 
 **Fall model results** (held-out people, FallAllD wrist):
 
@@ -134,7 +140,8 @@ The rows above use one split (people 1, 11, 12), whose 73 falls are all person 1
 **Still / moving model:**
 - UCI HAR, labels merged into still vs moving. On HAR70+ (age 70+): 93% vs a one-rule baseline at 86%.
 - Wrist data (Capture-24): model, second model and one-rule baseline all score about **0.74 balanced accuracy**, a tie.
-- Richer features (10 s windows): +6 points on Capture-24 but −1 on GOTOV. That fails the pre-set test, so **the simple threshold is kept for now**.
+- Richer features (10 s windows): +6 points on Capture-24 but −1 on GOTOV. That failed the pre-set test, so the 0.5 s still/moving forest stays as it was (it still runs on the watch).
+- **Activity model v2** (`notebooks/still-moving-DL/`): XGBoost + HMM on 30 s windows, 4 levels (sleep / sedentary / light / moderate-vigorous), Capture-24 cross-validated (4-class kappa 0.822), carries over to GOTOV. Exported to C and **running on the watch** every 30 s on the second core. Sleep is shown as Resting for now (`SHOW_SLEEP 0`), and the levels are a smoke test until the axes are set.
 - Inactivity alert ("no movement for N minutes during waking hours") is a rule on top. Not built yet.
 
 **Priority: high fall recall.** A missed fall is worse than a false alert, but false alarms per hour must still be measured and kept tolerable.
@@ -208,7 +215,7 @@ Final deadline: report, poster and video by ~7 Feb 2027 (presentation the week o
 
 ## 10. Tech stack and conventions
 
-- **Watch:** Arduino/C++ on ESP32-C3. Models exported to C (`firmware/silverguard_logger/`), boot self-test against Python outputs.
+- **Watch:** Arduino/C++ on the ESP32-S3 (Waveshare watch; ESP32S3 Dev Module, Huge APP partition). Current sketch `firmware/Esp32Watch_NewModel/`; models exported to C, boot self-test against Python outputs. Older sketches: `firmware/ESP32(Gyro+model)/`, `firmware/FinalPrototype/`, `firmware/espwatch_prototype/`.
 - **Server:** Python in a container on Google Cloud Run. **Dashboard:** Streamlit + Plotly. **Data:** Firestore (Firebase). **Alerts:** Telegram Bot API.
 - Notebooks are for exploration only. **Reusable code goes in `.py` modules.**
 - Gyro and accel units are not interconvertible. Keep them as separate channels (g and deg/s).
@@ -220,9 +227,11 @@ Final deadline: report, poster and video by ~7 Feb 2027 (presentation the week o
 ```
 ├── context.md
 ├── docs/                 # team-facing documents (progress update)
-├── firmware/             # watch code + models in C
+├── firmware/             # watch code + models in C (current: Esp32Watch_NewModel/)
+├── streaming/            # watch → Cloud Run ingest → Firestore (live service + tools)
 ├── basestation/          # = the server side (name kept from early on)
-│   ├── voice/            # STT → Claude → TTS, keyword backup, check-in
+│   ├── voice/            # STT → Claude → TTS, keyword backup, check-in, watch_bridge (main program)
+│   ├── bridge_dashboard/ # local test page served by watch_bridge
 │   ├── sync/             # cloud uploader + schema (Firestore; old Supabase code is legacy)
 │   ├── alerts/           # Telegram
 │   ├── dashboard/        # Streamlit app + setup README
@@ -253,18 +262,22 @@ Final deadline: report, poster and video by ~7 Feb 2027 (presentation the week o
 
 | Piece | Status | Notes |
 |---|---|---|
-| Fall detector on the watch | Done | Works on the prototype; tuned for table hits and put-downs |
-| Still / moving on the watch | Working | Runs, but not yet better than a simple rule |
+| Fall detector on the watch | Working | Accel-only 3-stage pipeline on the Waveshare watch, self-test PASS; sensor filter fixed 2026-12-01; not yet measured on our own falls |
+| Still / moving on the watch | Working | 0.5 s forest, unchanged |
+| Activity levels (30 s) on the watch | Working | XGBoost + HMM runs on core 0; smoke test only until the axes are set |
+| Calibration on the watch | Working | BOOT 3 s, 6 positions, saved in flash; spoken instructions compiled, not yet tested |
 | Own watch recordings | Not started | Needed to test and improve both models |
 | Voice brain (Claude) | Done | 41/41 test replies; keyword backup |
-| Speak / listen loop | Working | Proven on a laptop; moving to server + watch |
-| Speaker + mic on the watch | Not started | Obj 1 |
-| Cloud Run server | Started | `wifi_server.py` + `Dockerfile` (Obj 3, 2026-11-25); reuses voice, backup and alert code |
+| Speaker + mic on the watch | Working | ES8311 speaker; mic works since the ES7210 fix (2026-12-02) |
+| Watch ↔ laptop bridge | Working | Main program today: Wi-Fi, watch speaker + mic, Whisper → Claude → rules → Telegram, local test dashboard |
+| Cloud Run ingest (`silverguard-ingest`) | Live | Writes to Firestore; not yet fed by the S3 watch. Device key to rotate (seen in a screenshot) |
+| Cloud Run voice server | Started | `wifi_server.py` + `Dockerfile` (Obj 3); no record of a deploy yet |
 | Firestore (Firebase) | In use | Supabase dropped; remaining Supabase code in the repo is legacy to port/remove |
-| Telegram alerts | Working | Code ready; bot to create |
-| Caregiver dashboard | Done | Live on sample data; real data once the server sends it |
+| Telegram alerts | Working | Bot set up in `.env` |
+| Caregiver dashboard | Done | Live on sample data; real data once it reads Firestore |
+| Evaluation (Obj 4) | Not started | Needs own recordings first |
 
-**Next two weeks:** record own data; agree the watch ↔ server message format; pick a cloud STT; order/wire the I2S mic + amp; point the uploader, dashboard and Cloud Run server at Firestore and remove the Supabase code; test the Cloud Run server with a fake watch; ask the supervisor about ethics approval.
+**Next two weeks:** record own data on the watch (falls onto a mattress, hard non-falls, normal wear for the axes); test the untested firmware changes (spoken calibration, faster Wi-Fi recording); rotate the device key and stream from the S3 watch to the ingest service; port the dashboard and uploader to Firestore and remove the Supabase code; agree the watch ↔ server message format; pick a cloud STT; ask the supervisor about ethics approval.
 
 **Open decisions:**
 - [x] LLM: Claude Haiku 5.5 (keyword backup offline)
@@ -290,3 +303,4 @@ Add one or two lines per session: date, what was done, what's next.
 - **2026-11-11** — Wrote `docs/SilverGuard_Progress_Update.docx` for the team. Rewrote this file to match: watch with its own speaker + mic, Railway server, detection on the watch (firmware v0.4), roadmap phases A–F. Next: own recordings, agree the watch ↔ server format, choose cloud STT, start the Railway server.
 - **2026-11-20** — Team agreed to drop Railway and Supabase: server moves to **Google Cloud Run**, data to **Firestore (Firebase)**. Updated this file (decision only; code still uses Supabase). Next: create the Firebase project, port `sync/uploader.py` and `dashboard/data.py` to Firestore, HTTPS on the watch.
 - **2026-12-02** — Updated this file: Supabase is **no longer used**; data is Firestore (Firebase), server is Google Cloud Run (first version `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py`). Leftover Supabase code is legacy. Next: port `sync/uploader.py`, `dashboard/data.py` and the server's logging to Firestore.
+- **2026-12-02 (later)** — Brought this file up to date with the hardware and firmware: the watch is the Waveshare ESP32-S3 (QMI8658, ES8311 + ES7210), current sketch `firmware/Esp32Watch_NewModel/` (accel-only 3-stage fall pipeline, 30 s activity model, calibration), speaker and mic working, the laptop bridge is how it runs today, ingest service live. Updated §1, §2, §3, §5, §10, §12. Next: own recordings on the watch.

@@ -386,6 +386,15 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-02: context.md brought up to date with the current watch
+- `context.md`: it still described the ESP32-C3 + MPU-6050 watch, a 4-stage gyro fall pipeline and "speaker + mic: Not started". Now:
+  - §1, §2: the watch is the Waveshare ESP32-S3-Touch-AMOLED-2.06 (QMI8658, ES8311 speaker, ES7210 mic).
+  - §3: diagram updated; new bullets on how it runs today (laptop bridge over Wi-Fi) and which cloud parts exist (ingest live, voice server not deployed, dashboard on sample data).
+  - §5: the current accel-only 3-stage pipeline (stage 4 behind `FALL_STAGE4`, off), the older 4-stage prototype, calibration, and activity model v2 running on the watch.
+  - §10: current firmware folder; repo layout adds `streaming/` and `bridge_dashboard/`.
+  - §12: status table and next steps rewritten; §13: session log line.
+- No code changed.
+
 ### 2026-12-02: Sleeping hidden for now
 - `firmware/Esp32Watch_NewModel/Esp32Watch_NewModel.ino`: new switch `SHOW_SLEEP` (default 0). The activity model's sleep answer is shown as **Resting** (sleep probability added to resting) on the screen, the 30 s summary (timeline, "Right now", "Resting, since boot" instead of "Sleep, since boot", the Model line with sleeping 0.00) and so on the bridge dashboard. Reason: sleep isn't reliable until the activity axes are set (a watch lying still looks asleep). The model itself is unchanged; `RAW_STREAM` `# EVENT ACTIVITY` lines keep its real 4-class answer. Compiles (58%). Not yet tested on the watch.
 - `basestation/bridge_dashboard/index.html`: leaves out the Sleeping bar and legend entry when the watch reports no sleep. `__main__.py`: demo data no longer produces Sleeping.
