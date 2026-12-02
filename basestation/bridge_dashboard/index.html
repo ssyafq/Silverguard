@@ -217,7 +217,7 @@
         <div class="tape" id="tape" aria-label="Activity over the last 30 minutes"></div>
         <div class="tape-axis"><span>30 min ago</span><span>15 min ago</span><span>now</span></div>
         <div class="legend">
-          <span><i style="background:var(--lv-sleeping)"></i>Sleeping</span>
+          <span id="legend-sleeping"><i style="background:var(--lv-sleeping)"></i>Sleeping</span>
           <span><i style="background:var(--lv-resting)"></i>Resting</span>
           <span><i style="background:var(--lv-light)"></i>Light activity</span>
           <span><i style="background:var(--lv-active)"></i>Active</span>
@@ -482,7 +482,10 @@ function renderNow() {
     w.replaceChildren(el("span", { class: "sw", style: `background:${LEVEL_COLOR[lv.label]}` }), lv.label);
     $("level-since").textContent = `Since ${clock(S.levelSince)} (${ago(S.levelSince).replace(" ago", "")})`;
     const top = LEVELS.indexOf(lv.label);
-    $("probs").replaceChildren(...LEVELS.flatMap((name, i) => [
+    // the watch's SHOW_SLEEP 0 reports sleep as resting (sleeping always 0.00): then leave Sleeping out
+    const showSleep = lv.probs[0] > 0 || S.levels.some((l) => l.label === "Sleeping");
+    $("legend-sleeping").hidden = !showSleep;
+    $("probs").replaceChildren(...LEVELS.flatMap((name, i) => (i === 0 && !showSleep) ? [] : [
       el("span", { class: i === top ? "top" : "", text: name }),
       el("span", { class: "bar" }, el("i", { style: `width:${(lv.probs[i] * 100).toFixed(1)}%;background:${LEVEL_COLOR[name]}` })),
       el("span", { class: "v" + (i === top ? " top" : ""), text: lv.probs[i].toFixed(2) }),

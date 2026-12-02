@@ -27,7 +27,9 @@ from basestation.voice.settings import voice_config
 
 ESP32_SAMPLE_RATE = 16_000
 PLAY_CHUNK_SAMPLES = 512      # 512 samples = 1024 bytes = 32 ms per packet (fits in ESP32 RX buffer)
-RECORD_CHUNK_SAMPLES = 4000   # 4000 samples = 8000 bytes = 0.25 s per packet
+RECORD_CHUNK_SAMPLES = 32000  # 32000 samples = 64000 bytes = 2 s per request. Was 4000 (0.25 s): over Wi-Fi each
+                              # request waits a round trip, so 28 requests for 7 s added seconds and left gaps
+                              # in the audio (the watch isn't reading the mic between requests). Max 65535 (uint16).
 
 _ser: Optional[serial.Serial] = None
 

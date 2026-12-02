@@ -348,6 +348,24 @@ Built to the spec "small 1D CNN vs random forest on Capture-24, fairly compared"
 
 ## Part C. Change log (newest first)
 
+### 2026-12-02: Sleeping hidden for now
+- `firmware/Esp32Watch_NewModel/Esp32Watch_NewModel.ino`: new switch `SHOW_SLEEP` (default 0). The activity model's sleep answer is shown as **Resting** (sleep probability added to resting) on the screen, the 30 s summary (timeline, "Right now", "Resting, since boot" instead of "Sleep, since boot", the Model line with sleeping 0.00) and so on the bridge dashboard. Reason: sleep isn't reliable until the activity axes are set (a watch lying still looks asleep). The model itself is unchanged; `RAW_STREAM` `# EVENT ACTIVITY` lines keep its real 4-class answer. Compiles (58%). Not yet tested on the watch.
+- `basestation/bridge_dashboard/index.html`: leaves out the Sleeping bar and legend entry when the watch reports no sleep. `__main__.py`: demo data no longer produces Sleeping.
+
+### 2026-12-02: `firmware/Esp32Watch_NewModel/`: spoken calibration instructions
+- `make_voice_prompts.py`: **new**. Makes 10 phrases with edge-tts (`en-SG-LunaNeural`, the check-in voice), trims them, resamples to 8 kHz (numpy FFT, no scipy) and writes `voice_prompts.h` (**new, generated**: ~37 s, 574 KB in flash).
+- `Esp32Watch_NewModel.ino`: new switch `CAL_VOICE` (default 1) and `playPrompt()` (8 → 16 kHz by midpoints, BOOT stops it). `runCalibration()` says what to do at the start and before each of the 6 positions (before measuring, since the speaker shakes the watch), "same position as before, please turn the watch", "calibration saved"; `calibrationFailed()` says it failed. Beep after each position kept ("keep it still until it beeps"). Compiles: 1,843,307 bytes (58% of Huge APP), RAM unchanged. **Not yet tested on the watch.**
+- `README.md`: calibration section and file table.
+
+### 2026-12-02: Mic works on the Waveshare watch; faster recording over Wi-Fi
+- ES7210 fix (entry below) **tested on the watch: the mic works.**
+- `basestation/voice/esp32_audio.py`: `RECORD_CHUNK_SAMPLES` 4000 → 32000. The recording was very slow over Wi-Fi: 7 s was fetched as 28 requests of 0.25 s, each waiting a round trip, and the watch doesn't read the mic between requests (gaps in the audio). Now 4 requests of up to 2 s. Not yet re-tested on the watch.
+
+### 2026-12-02: `firmware/Esp32Watch_NewModel/`: mic fix (ES7210)
+- The watch's `m` mic test said **ALL ZEROS** (32000 frames, every sample 0 on both channels). Cause: on the ESP32-S3-Touch-AMOLED-2.06 the two mics go through an **ES7210** ADC (Waveshare docs), not the ES8311, and the sketch never set the ES7210 up, so nothing drove GPIO42.
+- `Esp32Watch_NewModel.ino`: new `initES7210()` (finds it at 0x40–0x43; register sequence ported from Espressif's `esp_codec_dev` `es7210.c`: slave, 16 kHz, 16-bit standard I2S, MIC1 + MIC2, 30 dB), called from `initAudio()` after the ES8311; boot `# audio:` line reports it; `m` prints its registers; new `ES7210_MIC_GAIN` (default 10 = 30 dB). Compiles (1,254,899 bytes, 39% with Huge APP). **Not yet flashed/tested on the watch.**
+- `README.md`: mic section explains the ES7210.
+
 ### 2026-12-02: Local test dashboard for watch_bridge
 - `basestation/bridge_dashboard/`: **new**. A web page served by the bridge itself at `http://localhost:8765/` (this computer only; Python standard library, Server-Sent Events, nothing new to install). Shows: a **banner** when a fall is detected that follows the check-in step by step (asked → heard "…" → sorted as ok / needs help / no clear reply → Telegram → finished) and stays until dismissed; **Right now** (30 s activity level with the model's 4 probabilities, still/moving + peak g every 0.5 s, a 30-minute tape with fall marks); **What the LLM heard** (every reply, whatever it was sorted as, with Claude vs keyword backup and timings); **Activity log** (levels, still/moving changes, spikes, falls, rejected bumps, taps on the watch, filterable); **This session** counters (falls, rejects, check-ins, replies, alerts, battery, dropped samples); and the raw **watch console**.
   - `parse.py`: reads the lines all three watch sketches print (readable and `RAW_STREAM`).

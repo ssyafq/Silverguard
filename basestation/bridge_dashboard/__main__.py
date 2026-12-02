@@ -53,11 +53,13 @@ def main() -> None:
                                f"peak {rng.uniform(1.1, 1.9) if moving else rng.uniform(0.98, 1.05):5.2f} g | fall check: -")
             # a 30 s activity level, sped up to every ~6 s
             if int(up) % 6 == 0:
-                level = max(0, min(3, level + rng.choice([-1, 0, 0, 1])))
+                level = max(1, min(3, level + rng.choice([-1, 0, 0, 1])))   # no Sleeping: like the watch's SHOW_SLEEP 0
                 p = [rng.uniform(0, 0.2) for _ in range(4)]
                 p[level] += 1.5
                 s = sum(p)
                 p = [x / s for x in p]
+                p[1] += p[0]
+                p[0] = 0.0
                 names = ["Sleeping", "Resting", "Light activity", "Active"]
                 hub.watch_line(f"  Model: {names[level]} {p[level]:.2f} (sleeping {p[0]:.2f}, resting {p[1]:.2f}, "
                                f"light {p[2]:.2f}, active {p[3]:.2f}), 12.3 ms on core 0")
