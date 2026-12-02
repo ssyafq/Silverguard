@@ -21,18 +21,18 @@ Last full review: **2026-11-17** (last change: 2026-12-02)
 | 5 | Still/moving model: UCI-HAR, Capture-24, HAR70+ | Obj 2 | Done; simple threshold kept | `notebooks/Model based of UCI DataSet/` |
 | 6 | Still/moving model: stronger-feature experiments | Obj 2 | Done; failed the pre-set test | `notebooks/Developing stronger movement classifier/` |
 | 7 | Voice check-in pipeline (ears, brain, mouth) | Obj 3 (built for testing) | Done on a laptop | `basestation/voice/` |
-| 8 | Watch ↔ laptop USB bridge (watch speaker + mic → Telegram) | Obj 2/3 | Done, main program | `basestation/voice/watch_bridge.py` |
+| 8 | Watch ↔ laptop USB bridge (watch speaker + mic → Telegram) | Obj 2/3 | Done, main program; local test dashboard added 2026-12-02 | `basestation/voice/watch_bridge.py`, `basestation/bridge_dashboard/` |
 | 9 | Cloud sync (Firestore / Firebase) | Obj 2 | Supabase no longer used; the Supabase code here is legacy, to port to Firestore | `basestation/sync/` |
 | 10 | Telegram caregiver alerts | Obj 3 | Done, bot set up in `.env` | `basestation/alerts/` |
 | 11 | Caregiver dashboard (Streamlit) | Obj 2 | Done on sample data | `basestation/dashboard/` |
 | 12 | Configuration, secrets, environment | All | Done | `basestation/config.yaml`, `.env.example`, `.streamlit/`, `requirements.txt` |
-| 13 | Tests | Obj 2/4 | 97 tests passing (as of 2026-11-10) | `tests/` |
+| 13 | Tests | Obj 2/4 | 116 tests passing (as of 2026-12-02; run `pytest tests`) | `tests/` |
 | 14 | Evaluation (Obj 4) | Obj 4 | Not started (placeholder only) | `evaluation/` |
 | 15 | Placeholders: detection, ingest, rules | n/a | Empty folders | `basestation/detection/`, `ingest/`, `rules/` |
 | 16 | Data folders | n/a | Empty in git (data is git-ignored) | `data/` |
 | 17 | Documentation | Obj 2 | Done | `context.md`, `docs/`, READMEs, `progress.md` |
 | 18 | Live streaming: watch → Cloud Run → Firestore | Obj 2 | **Live on Google Cloud** (project `silverguard-3cde2`), tested end-to-end from a PC; not yet run on the watch | `streaming/` |
-| 21 | Watch firmware with the new models (Waveshare watch) | Obj 2 | **Written and compiled 2026-12-01; not yet flashed** | `firmware/Esp32Watch_NewModel/` |
+| 21 | Watch firmware with the new models (Waveshare watch) | Obj 2 | **Flashed 2026-12-02; mic works (ES7210 fix)**. Spoken calibration and Sleeping hidden (`SHOW_SLEEP 0`) compiled, not yet tested on the watch | `firmware/Esp32Watch_NewModel/` |
 | 19 | Activity model v2: Capture-24 forest / CNN / XGBoost + HMM, cross-validation, GOTOV + HAR70+ tests, axis alignment, C export | Obj 2 | **Done on datasets; exported to C; not yet on the watch** | `notebooks/still-moving-DL/` |
 | 20 | Fall detector v2: the watch's fall pipeline re-tested by person (Whats-Next 4a), then better models | Obj 2 | **Started 2026-11-27**: Stage 1 done (leave-one-person-out: 91.6% recall, 102 false alarms/h); Stage 2 done (accel only: +5% false alarms, same recall); Stage 3 done (whole pipeline: 88.7% falls, 38.7 false alarms/h; accel only without stage 4 as good); Stages 4–5: XGBoost, CNN, SVM don't beat the forest | `notebooks/falling-DL/` |
 
@@ -260,7 +260,7 @@ Last full review: **2026-11-17** (last change: 2026-12-02)
 ---
 
 ### Block 13. Tests
-**Folder:** `tests/` · run with `pytest` · **97 tests passing** as of 2026-11-10 (LLM 41/41)
+**Folder:** `tests/` · run with `pytest tests` (plain `pytest` from the root also collects `Melv-Codes/.../mic_test.py` and crashes) · **116 tests passing** as of 2026-12-02, incl. 18 for the bridge dashboard (LLM 41/41)
 
 | File | What it covers |
 |---|---|
