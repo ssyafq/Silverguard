@@ -48,6 +48,7 @@ AUDIO_RATE = 16_000
 _pcm_cache: dict[str, bytes] = {}
 _cloud: Cloud | None = None
 _stt_lock = threading.Lock()
+_prompt_lock = threading.Lock()
 
 
 def _resample_to_16k_mono_pcm16(data: np.ndarray, samplerate: int) -> bytes:
@@ -68,25 +69,29 @@ def get_prompt_pcm(name: str) -> bytes:
     if name in _pcm_cache:
         return _pcm_cache[name]
 
-    lines = voice_config()["lines"]
-    if name not in lines:
-        return b""
+    with _prompt_lock:
+        if name in _pcm_cache:
+            return _pcm_cache[name]
 
-    parts = []
-    pause = np.zeros(int(AUDIO_RATE * 0.3), dtype="<i2").tobytes()
-    for lang in ("en", "zh"):
-        text = lines[name][lang]
-        speak.prepare(text, lang)
-        voice = speak._voice_for(lang)
-        mp3_path = speak._cache_path(text, voice)
-        if mp3_path.exists():
-            data, sr = sf.read(str(mp3_path), dtype="float32")
-            parts.append(_resample_to_16k_mono_pcm16(data, sr))
-            parts.append(pause)
+        lines = voice_config()["lines"]
+        if name not in lines:
+            return b""
 
-    pcm = b"".join(parts)
-    _pcm_cache[name] = pcm
-    return pcm
+        parts = []
+        pause = np.zeros(int(AUDIO_RATE * 0.3), dtype="<i2").tobytes()
+        for lang in ("en", "zh"):
+            text = lines[name][lang]
+            speak.prepare(text, lang)
+            voice = speak._voice_for(lang)
+            mp3_path = speak._cache_path(text, voice)
+            if mp3_path.exists():
+                data, sr = sf.read(str(mp3_path), dtype="float32")
+                parts.append(_resample_to_16k_mono_pcm16(data, sr))
+                parts.append(pause)
+
+        pcm = b"".join(parts)
+        _pcm_cache[name] = pcm
+        return pcm
 
 
 def send_caregiver_alert(why: str, heard: str, event_id: str) -> None:
@@ -159,11 +164,22 @@ class WatchHandler(BaseHTTPRequestHandler):
             audio = audio - float(np.mean(audio))  # remove INMP441 DC offset so silence/speech RMS is accurate
 
         rms = float(np.sqrt(np.mean(np.square(audio)))) if audio.size else 0.0
+        peak = float(np.max(np.abs(audio))) if audio.size else 0.0
         if listen.is_silent(audio):
             transcript, lang = "", ""
         else:
             with _stt_lock:
-                transcript, lang = listen.transcribe(audio)
+                segments, info = listen.load_model().transcribe(
+                    audio,
+                    vad_filter=True,
+                    initial_prompt=voice_config()["stt_initial_prompt"],
+                    condition_on_previous_text=False,
+                    beam_size=1,
+                    repetition_penalty=1.2,
+                    no_repeat_ngram_size=3,
+                )
+                transcript = "".join(seg.text for seg in segments).strip()
+                lang = info.language
             # Guard against Whisper repeating its initial_prompt in a loop on noisy audio
             if transcript.count("救命, help me") >= 3 or transcript.count("I'm okay") >= 3:
                 transcript = ""
@@ -209,7 +225,7 @@ class WatchHandler(BaseHTTPRequestHandler):
 
         response_pcm = get_prompt_pcm(prompt_name)
         print(
-            f"  [checkin] device={device_id} attempt={attempt} rms={rms:.4f} "
+            f"  [checkin] device={device_id} attempt={attempt} rms={rms:.4f} peak={peak:.3f} "
             f"heard={transcript!r} ({lang}) -> reply={reply} next={next_action} "
             f"({time.perf_counter() - t0:.1f}s)"
         )
