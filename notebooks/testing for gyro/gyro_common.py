@@ -73,13 +73,15 @@ XGB_PARAMS = dict(n_estimators=200, max_depth=4, learning_rate=0.1, subsample=0.
                   min_child_weight=1, tree_method='hist', device='cuda', eval_metric='logloss')  # falling-DL models.XGB
 
 
-def fit_xgb(X, y, seed):
+def fit_xgb(X, y, seed, params=None):
+    """params: XGBoost settings to use instead of XGB_PARAMS (device stays 'cuda')."""
     import xgboost as xgb
     spw = (y == 0).sum() / max((y == 1).sum(), 1)            # falls are rare: weight them up, like stage 4
-    return xgb.XGBClassifier(**XGB_PARAMS, scale_pos_weight=spw, random_state=seed).fit(X, y)
+    p = dict(XGB_PARAMS, **(params or {}), device='cuda')
+    return xgb.XGBClassifier(**p, scale_pos_weight=spw, random_state=seed).fit(X, y)
 
 
-def train_for_fold(X, y, fold, use, k, seed=SEED):
+def train_for_fold(X, y, fold, use, k, seed=SEED, params=None):
     """Model + threshold for held-out fold k, from the other folds only (02's view B recipe).
 
     use: windows the model sees (past the 2.5 g spike). Threshold: inner CV over the training folds, strictest
@@ -90,11 +92,11 @@ def train_for_fold(X, y, fold, use, k, seed=SEED):
     for j in tr_folds:
         a = use & np.isin(fold, [i for i in tr_folds if i != j])
         b = use & (fold == j)
-        inner[b] = fit_xgb(X[a], y[a], seed + 10 * k + j).predict_proba(X[b])[:, 1]
+        inner[b] = fit_xgb(X[a], y[a], seed + 10 * k + j, params).predict_proba(X[b])[:, 1]
     tr = np.isin(fold, tr_folds)
     need = min(MIN_RECALL * (y[tr] == 1).sum() / max((y[tr & use] == 1).sum(), 1), 1.0)
     thr = strictest_threshold(inner[tr & use], y[tr & use], need)
-    return fit_xgb(X[use & tr], y[use & tr], seed + 10 * k), thr
+    return fit_xgb(X[use & tr], y[use & tr], seed + 10 * k, params), thr
 
 
 # ---------------------------------------------------------------- the watch, stages 1-3, on whole recordings
@@ -190,7 +192,7 @@ def require_gpu():
     assert 'cuda' in probe.get_booster().save_config(), 'XGBoost is not on the GPU: stopping (no CPU training)'
 
 
-def cv_events(cols=None):
+def cv_events(cols=None, params=None):
     """The watch pipeline (stages 1-2, CV by person) on every TRAINING recording, as in 03.
 
     -> rec (training recordings), ACC, GYR, EV (candidates with rec, stage3, label).
@@ -207,7 +209,7 @@ def cv_events(cols=None):
     y, fold = win.y.to_numpy(), win.fold.to_numpy()
     use = win.am_max.to_numpy() > TRIGGER_G
     X = F[cols].to_numpy()
-    models = {k: train_for_fold(X, y, fold, use, k) for k in (1, 2, 3, 4)}
+    models = {k: train_for_fold(X, y, fold, use, k, params=params) for k in (1, 2, 3, 4)}
     evs = []
     for r in range(len(rec)):
         m, thr = models[int(rec.fold.iat[r])]

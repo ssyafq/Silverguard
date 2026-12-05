@@ -1,0 +1,7 @@
+settings,falls caught,false alarms/h,FallAllD /h,WEDA /h
+"200 trees, depth 4, lr 0.1, mcw 1",620/690 (89.9%),43.5,33.6,94.2
+"100 trees, depth 6, lr 0.05, mcw 1",620/690 (89.9%),43.0,33.5,91.9
+"200 trees, depth 6, lr 0.05, mcw 1",617/690 (89.4%),43.2,34.1,89.7
+"200 trees, depth 6, lr 0.05, mcw 5",616/690 (89.3%),43.0,33.8,90.2
+"50 trees, depth 6, lr 0.1, mcw 1",621/690 (90.0%),43.1,33.4,93.0
+"400 trees, depth 6, lr 0.05, mcw 5",623/690 (90.3%),45.1,35.6,94.2

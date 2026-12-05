@@ -387,6 +387,10 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-06: Grid search of the stage 2 model (XGBoost, GPU)
+- `notebooks/fall gridsearch/01_xgb_gridsearch.ipynb`: **new**. 96 XGBoost settings (trees, depth, learning rate, min_child_weight), 4-fold CV by person on the 31 training people, then the top 5 through the whole pipeline. Best on windows: 100 trees, depth 6, lr 0.05 (102 → 94 false alarms/h, −8%), but **no gain in the pipeline** (43.5 → 43.0 /h, range −2.0 to +1.2) → **no setting adopted**. Only models under ~1,000 nodes are clearly worse. `README.md`, `.gitignore`, `results/01_*.csv`: **new**.
+- `notebooks/testing for gyro/gyro_common.py`: `fit_xgb`, `train_for_fold` and `cv_events` take an optional `params` (XGBoost settings).
+
 ### 2026-12-06: Fall physics features, part 3: confirmatory test on the 7 test people
 - `notebooks/fall physics features/03_confirmatory_test.ipynb`: **new**. Pipeline, threshold (keep 99.5%) and pass rule fixed before the run; models trained on the 31 training people only (GPU). **P2 (accel + gyro physics) fails:** false alarms 37.7 → 23.5 /h (−38%, 95% range −52% to −21%) but falls caught 154 → 150 of 183 (−2.2 points; ≤1 allowed). P1 (accel only, secondary): −22% false alarms, −0.5 points. The test people are now used. No physics stage goes on the watch yet; next decider is our own recordings.
 - `notebooks/fall physics features/README.md`: part 3 results; `results/03_*.csv`: **new**.
