@@ -6,7 +6,7 @@ The running record of **what exists in the project, block by block**, and **ever
 - `context.md` = design and decisions (the *why*).
 - `progress.md` = what has actually been built, file by file, and when it changed (the *what*).
 
-Last full review: **2026-11-17** (last change: 2026-12-02)
+Last full review: **2026-11-17** (last change: 2026-12-05)
 
 ---
 
@@ -24,15 +24,15 @@ Last full review: **2026-11-17** (last change: 2026-12-02)
 | 8 | Watch ↔ laptop USB bridge (watch speaker + mic → Telegram) | Obj 2/3 | Done, main program; local test dashboard added 2026-12-02 | `basestation/voice/watch_bridge.py`, `basestation/bridge_dashboard/` |
 | 9 | Cloud sync (Firestore / Firebase) | Obj 2 | Supabase no longer used; the Supabase code here is legacy, to port to Firestore | `basestation/sync/` |
 | 10 | Telegram caregiver alerts | Obj 3 | Done, bot set up in `.env` | `basestation/alerts/` |
-| 11 | Caregiver dashboard (Streamlit) | Obj 2 | Done on sample data | `basestation/dashboard/` |
+| 11 | Caregiver dashboard (Streamlit) | Obj 2 | Live on Cloud Run, reads Firestore (2026-12-04) | `basestation/dashboard/` |
 | 12 | Configuration, secrets, environment | All | Done | `basestation/config.yaml`, `.env.example`, `.streamlit/`, `requirements.txt` |
-| 13 | Tests | Obj 2/4 | 116 tests passing (as of 2026-12-02; run `pytest tests`) | `tests/` |
+| 13 | Tests | Obj 2/4 | 131 tests passing (as of 2026-12-04; run `pytest tests`) | `tests/` |
 | 14 | Evaluation (Obj 4) | Obj 4 | Not started (placeholder only) | `evaluation/` |
 | 15 | Placeholders: detection, ingest, rules | n/a | Empty folders | `basestation/detection/`, `ingest/`, `rules/` |
 | 16 | Data folders | n/a | Empty in git (data is git-ignored) | `data/` |
 | 17 | Documentation | Obj 2 | Done | `context.md`, `docs/`, READMEs, `progress.md` |
-| 18 | Live streaming: watch → Cloud Run → Firestore | Obj 2 | **Live on Google Cloud** (project `silverguard-3cde2`), tested end-to-end from a PC; not yet run on the watch | `streaming/` |
-| 21 | Watch firmware with the new models (Waveshare watch) | Obj 2 | **Flashed 2026-12-02; mic works (ES7210 fix)**. Spoken calibration and Sleeping hidden (`SHOW_SLEEP 0`) compiled, not yet tested on the watch | `firmware/Esp32Watch_NewModel/` |
+| 18 | Live streaming: watch → Cloud Run → Firestore | Obj 2 | **Live on Google Cloud** (project `silverguard-3cde2`), tested end-to-end from a PC; **ported into the Waveshare watch firmware 2026-12-04 (0.9), not yet run on it** | `streaming/`, `firmware/Esp32Watch_NewModel/` |
+| 21 | Watch firmware with the new models (Waveshare watch) | Obj 2 | **On the watch: 0.8** (checked 2026-12-04: self-test all PASS, Wi-Fi OK, mic works). **0.9 (cloud streaming) built, not yet flashed**: the upload failed because the watch was unplugged | `firmware/Esp32Watch_NewModel/` |
 | 19 | Activity model v2: Capture-24 forest / CNN / XGBoost + HMM, cross-validation, GOTOV + HAR70+ tests, axis alignment, C export | Obj 2 | **Done on datasets; exported to C; not yet on the watch** | `notebooks/still-moving-DL/` |
 | 20 | Fall detector v2: the watch's fall pipeline re-tested by person (Whats-Next 4a), then better models | Obj 2 | **Started 2026-11-27**: Stage 1 done (leave-one-person-out: 91.6% recall, 102 false alarms/h); Stage 2 done (accel only: +5% false alarms, same recall); Stage 3 done (whole pipeline: 88.7% falls, 38.7 false alarms/h; accel only without stage 4 as good); Stages 4–5: XGBoost, CNN, SVM don't beat the forest | `notebooks/falling-DL/` |
 
@@ -233,16 +233,17 @@ Last full review: **2026-11-17** (last change: 2026-12-02)
 
 | File | What it does |
 |---|---|
-| `app.py` (460 lines) | The page. Password gate, header, **connection banners** (red "Can't see" when the heartbeat or watch data is stale for more than 120 s), **event banner** with acknowledge/resolve buttons and an optional Call button, **summary cards**, **activity timeline** (Plotly), **event log**, **event detail** (impact snippet chart + what the voice check-in did, step by step), **system health**. Refreshes every 10 s. Sidebar: "Use sample data" toggle and demo switches for "base station offline" / "watch disconnected". |
+| `app.py` (471 lines) | The page. Password gate, header, **connection banners** (red "Can't see" when the heartbeat or watch data is stale for more than 120 s), **event banner** with acknowledge/resolve buttons and an optional Call button, **summary cards**, **activity timeline** (Plotly), **event log**, **event detail** (impact snippet chart + what the voice check-in did, step by step), **system health**. Refreshes every 10 s. Sidebar: "Use sample data" toggle and demo switches for "base station offline" / "watch disconnected". |
 | `metrics.py` (236 lines) | Plain Python (no Streamlit), so it is testable and reusable for Obj 4: time formatting, `connection_state`, `event_title`, `what_they_said`, `outcome`, `active_alert`, `week_counts`, `activity_runs`, `right_now`, `active_24h`, `sleep_last_night`, `health`. Labels: sleeping/resting/light/active. |
-| `data.py` (118 lines) | Two interchangeable sources with the same shape: `SampleSource` (built-in data, can simulate offline states) and `SupabaseSource` (reads the 5 tables; acknowledge/resolve write back and add a timeline step). |
+| `data.py` (180 lines) | Two interchangeable sources with the same shape: `SampleSource` (built-in data, can simulate offline states) and `FirestoreSource` (reads `devices/{id}`, its `transitions` and `events`; acknowledge/resolve update the event and add a step). `transitions_to_minutes` turns still/moving changes into per-minute activity (a reboot or the newest change is only drawn 5 min past the last sign of life); `event_from_doc` builds an event and its "Fall detected" step. |
 | `sample_data.py` (164 lines) | Made-up data that mirrors the PNG: a full day plan, night wake-ups, ENMO levels per label, events, check-ins, steps and impact snippets, built around "now". Shown with a "Sample data" badge. |
 | `style.css` (105 lines) | Custom styling to match the design. |
-| `requirements.txt` | Cloud-only install list (streamlit, plotly, pandas, pyyaml, supabase). |
+| `requirements.txt` | Cloud-only install list (streamlit, plotly, pandas, pyyaml, google-cloud-firestore). |
+| `Dockerfile`, `deploy.ps1` | Cloud Run deploy: the script stores the password in Secret Manager (`silverguard-dashboard-password`), gives the service Firestore access, copies only the dashboard files to a temp folder and deploys `silverguard-dashboard`. |
 | `README.md` | Steps to go online: run locally → create Supabase → Telegram bot → deploy to Streamlit Community Cloud (private). Table of where each secret lives. Privacy notes. |
 | `Caregiver dashboard@1x.png` | The design the page was built from. |
 
-**Status:** done and working on sample data. Real data appears once the server writes rows.
+**Status:** live at https://silverguard-dashboard-ukbjbszfja-as.a.run.app (password-protected), reading Firestore. The sidebar can still switch to sample data. Check-ins, impact snippets and battery are not in Firestore yet, so those parts stay empty.
 
 ---
 
@@ -385,6 +386,42 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 ---
 
 ## Part C. Change log (newest first)
+
+### 2026-12-05: Why the dashboard showed no live watch data; 0.9 built
+- **Found:** the dashboard wasn't showing the watch because **the watch was still running 0.8**, which has no cloud code, so nothing was ever sent. Its USB log (2026-12-04): `# firmware: Esp32Watch NewModel 0.8`, no `# cloud:` line; Wi-Fi `Syafiq` connected (172.20.10.13), self-test all PASS, `dropped` 0–1. Likely cause: the Arduino IDE had the sketch open from before the 0.9 edits and uploaded its old copy. **Close the sketch's tab in the IDE (or reopen it) before uploading**, so the IDE doesn't upload or auto-save the old version.
+- **Checked, all fine:** the ingest service answers (`/health` 200) at the URL in `stream_config.h`; the watch's device key matches Secret Manager (compared without printing); no `/ingest` request from the watch in the server logs (the last ones were the ESP32-C3 test, 2026-11-25), which is also why Firestore's `devices/watch-01` and the dashboard still show 25 Nov.
+- **0.9 built** with arduino-cli (esp32 core 3.3.13, ESP32S3 Dev Module, USB CDC on boot, Huge APP): 2,036,619 bytes (64%), globals 130,412 bytes (39%). Upload to COM8 failed: the watch had been unplugged. **Next:** plug in, upload 0.9, check `# firmware: ... 0.9`, `# cloud: streaming to ...` and `# cloud: posted=..` rising, then `devices/watch-01` `last_seen` on the dashboard.
+- Tests: `pytest tests` 131 passed, `pytest streaming/tests` 32 passed.
+- Commit: everything uncommitted from 2026-12-04 (dashboard on Firestore + Cloud Run, watch 0.8 home screen + I'M OK cancel, cloud streaming 0.9) committed and pushed together.
+
+### 2026-12-04: Cloud streaming in the watch firmware (Esp32Watch_NewModel 0.9)
+- `firmware/Esp32Watch_NewModel/Esp32Watch_NewModel.ino` → 0.9: the watch POSTs still/moving changes (held 3 s), confirmed falls and a 60 s heartbeat to the Cloud Run ingest service whenever Wi-Fi is up, with or without the laptop bridge. New switch `CLOUD_STREAM` (1); on only when `stream_config.h` exists (`HAS_CLOUD`). Hooks marked `CLOUD:`: `sgstream::begin()` after the sketch's Wi-Fi start, `onHar(har)` in `runModels`, `sendFall(...)` on a confirmed fall, and a `# cloud: posted=.. failed=.. dropped=.. waiting=.. wifi=..` line with the 10 s status. Detector names `har_rf_esp32watch_v0.9`, `fall_rf30_accel_esp32watch_v0.9`.
+- `firmware/Esp32Watch_NewModel/silverguard_stream.h`: **new**, copy of the streaming header. `stream_config.example.h`: **new** (URL + device key only; Wi-Fi comes from `wifi_config.h`). `stream_config.h` created locally from `streaming/firmware/watch_streaming/stream_config.h` (git-ignored).
+- `streaming/firmware/{watch_streaming,stream_demo}/silverguard_stream.h`: two opt-in switches, still identical in all three folders: `STREAM_SKETCH_WIFI` (share the sketch's Wi-Fi, skip `WiFi.begin` and the C3 TX-power fix) and `STREAM_TASK_CORE` (pin the network task; the watch uses core 0, away from the 50 Hz loop). Without them, behaviour on the ESP32-C3 is unchanged.
+- `.gitignore`: `**/stream_config.h` (it was only ignored under `streaming/`).
+- `firmware/Esp32Watch_NewModel/README.md`: "Cloud streaming" section, files table, setup step.
+- Not sent yet: the 30 s activity levels (the ingest server only accepts still/moving; needs a team-agreed format change), check-ins, battery. Device key still the one seen in a screenshot: rotate with `deploy.ps1 -NewKey`.
+
+### 2026-12-04: Watch home screen (time, battery) and I'M OK stops the voice check-in
+- `firmware/Esp32Watch_NewModel/Esp32Watch_NewModel.ino` → 0.8: new home screen (clock + date, battery icon and %, link dot, Still / Moving card with the 30 s level), redrawn piece by piece so sampling isn't held up. Time from Wi-Fi (NTP, `TIME_ZONE` SGT-8), saved in the PCF85063 clock chip. I'M OK (screen or BOOT) during the laptop's check-in: the watch answers play / record with 0x18 and `Q` with 0x18 / 0x06; taps are also caught mid-play and mid-recording; `r` clears it. Compiles (1.86 MB, 59%); not yet run on the watch.
+- `basestation/voice/esp32_audio.py`: `CANCELLED`, `STILL_ON`, `CheckInCancelled`, `user_said_ok_on_watch()`; play / record raise `CheckInCancelled` on 0x18.
+- `basestation/voice/speak.py`: lets `CheckInCancelled` through (no offline-voice fallback).
+- `basestation/voice/demo.py`: `handle_event(..., user_said_ok=)`; a cancel at any point → `no_alert_watch_ok`, event marked false alarm, step "They tapped I'M OK on the watch". Asks the watch before every alert. A tap during the alert line keeps the alert.
+- `basestation/voice/watch_bridge.py`: passes `esp32_audio.user_said_ok_on_watch`.
+- `tests/test_watch_ok_cancel.py`: 9 tests. 131 passing.
+- Screen fix: the sketch's `__has_include` guard meant the Arduino tools never added GFX Library for Arduino, so the screen was always compiled out (black screen). Now a plain `#include`. Installed GFX Library for Arduino 1.7.0 in the IDE's libraries folder. Flashed (1.93 MB): the boot log no longer has the "install GFX" note.
+- `firmware/Esp32Watch_NewModel/README.md`: new section "Home screen and I'M OK".
+
+
+### 2026-12-04: Dashboard reads Firestore and is deployed on Cloud Run
+- `basestation/dashboard/data.py`: `SupabaseSource` replaced by `FirestoreSource` (devices, transitions, events; the buttons write status, timestamps and a step back to the event).
+- `basestation/dashboard/app.py`: settings also come from environment variables (`FIRESTORE_PROJECT`, `DASHBOARD_PASSWORD`, `DEVICE_ID`); live mode when `FIRESTORE_PROJECT` is set. Open events older than 5 min with no check-in say "still open" instead of "checking in now"; older events show their date.
+- `basestation/dashboard/metrics.py`: `fmt_event_time` shows "24 Nov 12:29" for events a week or more old.
+- `basestation/dashboard/requirements.txt`: supabase → google-cloud-firestore. New `Dockerfile` and `deploy.ps1`.
+- `basestation/config.yaml`: `dashboard.device_id: watch-01`; `dashboard.url` set to the Cloud Run link.
+- `tests/test_dashboard.py`: Supabase test removed. New `tests/test_dashboard_firestore.py` (7 tests). 122 passing.
+- Deployed: Cloud Run service `silverguard-dashboard` (asia-southeast1, max 1 instance, session affinity), password in Secret Manager.
+
 
 ### 2026-12-02: context.md brought up to date with the current watch
 - `context.md`: it still described the ESP32-C3 + MPU-6050 watch, a 4-stage gyro fall pipeline and "speaker + mic: Not started". Now:

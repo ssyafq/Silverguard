@@ -15,6 +15,8 @@ Flow:  drop/fall the watch → firmware prints "FALL DETECTED" and pauses
        → Whisper + Claude sort it into ok / help / none
        → help or no reply: Telegram alert to the caregiver (+ dashboard rows if set up in .env)
        → sends 'r' so the watch resumes.
+       Tapping I'M OK (or BOOT) on the watch at any point stops the check-in: no more talking, no alert
+       (firmware/Esp32Watch_NewModel 0.8+; see esp32_audio.CANCELLED).
 
 Safety: if the watch's audio fails mid check-in, the caregiver is still alerted (demo.handle_event),
 and if the watch is unplugged, a Telegram message says so.
@@ -104,7 +106,8 @@ def resume(ser: serial.Serial) -> None:
 
 def run_check_in(cloud: Cloud, ser: serial.Serial, source: str, hub: Hub) -> None:
     t0 = time.perf_counter()
-    outcome = handle_event("fall", typed=False, cloud=cloud, detector=DETECTOR, source=source, report=hub.publish)
+    outcome = handle_event("fall", typed=False, cloud=cloud, detector=DETECTOR, source=source, report=hub.publish,
+                           user_said_ok=esp32_audio.user_said_ok_on_watch)
     seconds = time.perf_counter() - t0
     print(f"\n[done] outcome={outcome}  (fall -> end of check-in: {seconds:.1f} s)")
     hub.publish("outcome", outcome=outcome, seconds=round(seconds, 2))

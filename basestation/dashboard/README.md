@@ -1,35 +1,32 @@
 # SilverGuard caregiver dashboard: putting it online
 
-The dashboard works straight away with **sample data**. These steps connect it to real data and put it online. Do them in order; each one can be tested on its own.
+The dashboard works straight away with **sample data**. With `FIRESTORE_PROJECT` set it reads the live Firestore data that the ingest service (`streaming/server/`) writes.
+
+**Live link:** https://silverguard-dashboard-ukbjbszfja-as.a.run.app (password: `gcloud secrets versions access latest --secret=silverguard-dashboard-password`)
 
 ```
-HOME LAPTOP (base station)                         ONLINE
-voice check-in ── events, check-ins, heartbeat ──► Supabase (database) ◄── Streamlit dashboard
-      └──────── alert ──► Telegram bot ──► caregiver's phone
+WATCH ── events over HTTPS ──► ingest (Cloud Run) ──► Firestore ◄── dashboard (Cloud Run)
 ```
 
-## 0. Run it locally (sample data)
+## 0. Run it locally
 ```
 .venv\Scripts\streamlit run basestation/dashboard/app.py
 ```
 Open http://localhost:8501. The sidebar (») has demo switches for the "base station offline" and "watch disconnected" states.
 
-## 1. Database: Supabase (free)
-1. Sign up at supabase.com and create a **new project**. Pick the Singapore region if it's offered, and save the database password somewhere safe.
-2. **SQL Editor** → paste all of `basestation/sync/schema.sql` → **Run**.
-3. **Project Settings → API keys**: copy the **Project URL** and a **secret key** (not the publishable/anon one).
-4. Add them to `.env` on the laptop:
-   ```
-   SUPABASE_URL=https://xxxx.supabase.co
-   SUPABASE_SECRET_KEY=...
-   ```
-5. Add the same two lines to `.streamlit/secrets.toml` (copy `.streamlit/secrets.toml.example`).
-6. Test: run `python -m basestation.voice.demo --typed`, type `fall`, reply `help me`. The rows should appear in Supabase → **Table Editor**, and in the dashboard (switch off "Use sample data" in the sidebar).
+To see live data locally, log in once with `gcloud auth application-default login`, then start it with `$env:FIRESTORE_PROJECT="silverguard-3cde2"` set (or put `FIRESTORE_PROJECT = "silverguard-3cde2"` in `.streamlit/secrets.toml`).
+
+## 1. Put it online: Google Cloud Run
+From `basestation/dashboard`, in PowerShell:
+```
+.\deploy.ps1 -Project silverguard-3cde2
+```
+It makes a password the first time (printed once, kept in Secret Manager), gives the service Firestore access, uploads only the dashboard files and prints the link. Run it again after any change to redeploy. `-NewPassword` replaces the password.
 
 ## 2. Alerts: Telegram bot (free)
 Follow the steps at the top of `basestation/alerts/telegram.py`. In short: create a bot with @BotFather, put the token in `.env`, message the bot, run `--find-chat-id`, put the id in `.env`, then run `--test`.
 
-## 3. Put the dashboard online: Streamlit Community Cloud (free)
+## 3. Old option: Streamlit Community Cloud (not used now)
 1. Push the project to a **private** GitHub repo. `.gitignore` already keeps out `.env`, `secrets.toml`, recordings and the big datasets. Check `git status` before the first commit anyway.
 2. Go to share.streamlit.io → **Create app** → choose the repo, branch `main`, main file `basestation/dashboard/app.py`.
 3. **Advanced settings → Secrets**: paste your `secrets.toml` contents, including a `dashboard_password`.

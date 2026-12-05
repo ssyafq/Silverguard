@@ -13,6 +13,7 @@ basestation/rules/). The LLM never decides the alert — these fixed rules do:
     ok   → no alert
     help → alert straight away
     none → ask once more; still none → alert
+    I'M OK tapped on the watch (any time) → stop talking, no alert
 Alerts go to a teammate's phone. Nothing is ever sent to emergency services.
 """
 
@@ -24,6 +25,7 @@ from basestation.alerts import telegram
 from basestation.sync.uploader import Cloud, new_id, now_iso
 from basestation.voice import speak
 from basestation.voice.checkin import check_in
+from basestation.voice.esp32_audio import CheckInCancelled
 from basestation.voice.settings import dashboard_config, voice_config
 
 TITLES = {"fall": "Possible fall", "inactivity": "Long inactivity"}
@@ -33,20 +35,49 @@ def _no_report(kind: str, **data) -> None:
     pass
 
 
-def handle_event(reason: str, typed: bool, cloud: Cloud, detector: str = "typed demo",
-                 source: str = "typed in the demo", report=_no_report) -> str:
-    """report(kind, **data) is told each step (the watch_bridge test dashboard uses it):
-    checkin_start, attempt, llm (one per reply, whatever it was sorted as), checkin_error, telegram."""
-    cfg = voice_config()
-    max_attempts = 1 + int(cfg["retries"])
-    budget_s = float(cfg["check_in_total_timeout_s"])
-    title = TITLES.get(reason, reason.capitalize())
-    start = time.perf_counter()
+def _never() -> bool:
+    return False
 
+
+def handle_event(reason: str, typed: bool, cloud: Cloud, detector: str = "typed demo",
+                 source: str = "typed in the demo", report=_no_report, user_said_ok=_never) -> str:
+    """report(kind, **data) is told each step (the watch_bridge test dashboard uses it):
+    checkin_start, attempt, llm (one per reply, whatever it was sorted as), checkin_error, telegram,
+    watch_ok (I'M OK tapped on the watch).
+
+    user_said_ok() is asked right before any alert: True = the user tapped I'M OK on the watch
+    (watch_bridge passes esp32_audio.user_said_ok_on_watch). A tap while the watch is talking or
+    listening arrives sooner, as CheckInCancelled from the audio functions."""
+    title = TITLES.get(reason, reason.capitalize())
     event_id = new_id()
     cloud.insert("events", {"id": event_id, "t": now_iso(), "type": reason, "detector": detector, "status": "open"})
     cloud.step(event_id, f"{title} reported ({source})")
     report("checkin_start", reason=reason, source=source)
+    try:
+        return _run_check_in(reason, typed, cloud, event_id, title, report, user_said_ok)
+    except CheckInCancelled:
+        return watch_ok(cloud, event_id, reason, report)
+
+
+def watch_ok(cloud: Cloud, event_id: str, reason: str, report=_no_report) -> str:
+    cloud.update("events", event_id, {"status": "false_alarm" if reason == "fall" else "resolved",
+                                      "resolved_at": now_iso()})
+    cloud.step(event_id, "They tapped I'M OK on the watch: check-in stopped, no alert")
+    report("watch_ok")
+    print("[rules] I'M OK tapped on the watch → check-in stopped, no alert.")
+    return "no_alert_watch_ok"
+
+
+def _run_check_in(reason, typed, cloud, event_id, title, report, user_said_ok) -> str:
+    cfg = voice_config()
+    max_attempts = 1 + int(cfg["retries"])
+    budget_s = float(cfg["check_in_total_timeout_s"])
+    start = time.perf_counter()
+
+    def escalate(why: str, heard: str) -> str:
+        if user_said_ok():                       # tapped while Whisper / Claude were working
+            return watch_ok(cloud, event_id, reason, report)
+        return alert(cloud, event_id, title, why, heard, report)
 
     for attempt in range(1, max_attempts + 1):
         print(f"\n[check-in] reason={reason} attempt={attempt}")
@@ -54,10 +85,12 @@ def handle_event(reason: str, typed: bool, cloud: Cloud, detector: str = "typed 
         report("attempt", attempt=attempt)
         try:
             rec = check_in(reason, attempt, typed=typed)
+        except CheckInCancelled:
+            raise
         except Exception as e:                   # e.g. the watch's mic dropped out over USB
             print(f"[check-in] FAILED: {e}")
             report("checkin_error", attempt=attempt, error=str(e))
-            return alert(cloud, event_id, title, "the voice check-in failed", "", report)
+            return escalate("the voice check-in failed", "")
         report("llm", **{k: rec[k] for k in ("attempt", "transcript", "language", "reply", "used_fallback",
                                              "fallback_reason", "stt_s", "llm_s", "total_s", "mode")})
         cloud.insert("checkins", {
@@ -76,14 +109,14 @@ def handle_event(reason: str, typed: bool, cloud: Cloud, detector: str = "typed 
             print("[rules] User says they are OK → no alert.")
             return "no_alert"
         if rec["reply"] == "help":
-            return alert(cloud, event_id, title, "asked for help", heard, report)
+            return escalate("asked for help", heard)
 
         elapsed = time.perf_counter() - start
         if attempt >= max_attempts or elapsed >= budget_s:
             break
         print(f"[rules] No clear reply ({elapsed:.0f}s used of {budget_s:.0f}s) → asking again.")
 
-    return alert(cloud, event_id, title, "no reply to check-in", "", report)
+    return escalate("no reply to check-in", "")
 
 
 def alert(cloud: Cloud, event_id: str, title: str, why: str, heard: str, report=_no_report) -> str:
@@ -94,7 +127,11 @@ def alert(cloud: Cloud, event_id: str, title: str, why: str, heard: str, report=
             + (f"\nDashboard: {dash['url']}" if dash.get("url") else ""))
     sent, info = telegram.send_alert(text)       # Telegram first: the spoken line takes seconds
     report("telegram", sent=sent, info=info, why=why)
-    speak.say_line("alert")
+    try:
+        speak.say_line("alert")
+    except CheckInCancelled:                     # tapped during the "help is coming" line: already sent
+        cloud.step(event_id, "They tapped I'M OK on the watch after the alert was sent")
+        print("[rules] I'M OK tapped after the alert was sent; the caregiver was already told.")
     cloud.update("events", event_id, {"alerted_at": now_iso()})
     cloud.step(event_id, "Caregiver alerted on Telegram" if sent else f"Telegram alert not sent ({info}); dashboard only")
     print(f"[rules] {why} → ALERT. " + ("Telegram message sent." if sent else f"Telegram NOT sent: {info}."))

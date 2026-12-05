@@ -69,46 +69,6 @@ def test_formatting():
     assert M.fmt_event_time(NOW - timedelta(days=1), NOW, 8).startswith("Yest")
 
 
-# ── reading the real database: rows arrive as JSON text ─────────────────────
-
-class _Rows:
-    """Minimal stand-in for a Supabase query: ignores filters, returns stored rows."""
-    def __init__(self, rows):
-        self.rows = rows
-
-    def __getattr__(self, name):              # select / eq / gte / order / limit / in_ / range
-        return lambda *a, **k: self
-
-    def execute(self):
-        return type("Resp", (), {"data": [dict(r) for r in self.rows]})()
-
-
-def test_supabase_rows_are_parsed():
-    from basestation.dashboard.data import SupabaseSource
-    tables = {
-        "status": [{"id": 1, "base_station_seen_at": "2026-11-09T23:15:00+00:00", "watch_last_data_at": None,
-                    "battery_pct": None}],
-        "events": [{"id": "e1", "t": "2026-11-09T23:14:10.123+00:00", "type": "fall", "confidence": None,
-                    "detector": "typed demo", "status": "open", "duration_min": None, "snippet": None,
-                    "alerted_at": "2026-11-09T23:14:31+00:00", "acknowledged_at": None, "resolved_at": None}],
-        "checkins": [{"id": "c1", "event_id": "e1", "t": "2026-11-09T23:14:20+00:00", "attempt": 1,
-                      "transcript": "help me", "reply": "help", "used_fallback": False, "latency_s": 9.1, "llm_s": 1.4}],
-        "event_steps": [{"id": "s1", "event_id": "e1", "t": "2026-11-09T23:14:31+00:00", "text": "Caregiver alerted on Telegram"}],
-        "activity_minutes": [],
-    }
-    src = SupabaseSource.__new__(SupabaseSource)
-    src.db = type("DB", (), {"table": lambda self, name: _Rows(tables[name])})()
-    d = src.load()
-
-    e = d["events"][0]
-    assert e["t"].tzinfo is not None and e["alerted_at"] > e["t"]
-    assert M.what_they_said(e, d["checkins"]) == "“help me”"
-    assert M.outcome(e) == ("Open · caregiver alerted", "alert")
-    conn = M.connection_state(d["status"], NOW, 120, 120)
-    assert conn["base_ok"] and conn["watch_state"] == "never"     # voice-only demo: watch not set up yet
-    assert d["activity"].empty
-
-
 # ── the whole page, run headlessly ──────────────────────────────────────────
 
 APP = str(Path(__file__).resolve().parents[1] / "basestation" / "dashboard" / "app.py")

@@ -56,4 +56,5 @@ dashboard:
   base_station_stale_s: 120     # no heartbeat for this long → red "Can't see" banner
   watch_stale_s: 120            # no sensor data for this long → watch shown as disconnected
   refresh_s: 10                 # dashboard re-reads the database this often
-  url: ""                       # paste the online dashboard link here after deploying (goes in Telegram alerts)
+  device_id: "watch-01"         # which watch the dashboard shows (devices/{id} in Firestore)
+  url: "https://silverguard-dashboard-ukbjbszfja-as.a.run.app"  # paste the online dashboard link here after deploying (goes in Telegram alerts)

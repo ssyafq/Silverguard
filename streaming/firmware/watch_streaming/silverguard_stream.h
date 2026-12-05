@@ -9,8 +9,16 @@
 //     runModels():      sgstream::onHar(har);                           // every HAR result (0 still, 1 moving)
 //     confirmPending(): sgstream::sendFall(pend_score, pend_peak, turn); // only when a fall is confirmed
 //
-//   An identical copy lives in firmware/stream_demo/ and firmware/watch_streaming/ (Arduino
-//   needs it in the sketch's own folder). Edit one, copy it to the other.
+//   Identical copies live in streaming/firmware/stream_demo/, streaming/firmware/watch_streaming/
+//   and firmware/Esp32Watch_NewModel/ (Arduino needs it in the sketch's own folder). Edit one,
+//   copy it to the others.
+//
+//   Two optional switches, #define'd in the sketch BEFORE including this file:
+//     STREAM_SKETCH_WIFI   the sketch starts Wi-Fi itself (e.g. for its own laptop link): begin()
+//                          then shares that connection and does not call WiFi.begin().
+//                          STREAM_WIFI_SSID / STREAM_WIFI_PASSWORD are not needed.
+//     STREAM_TASK_CORE n   run the network task on core n (ESP32-S3: 0, away from the 50 Hz loop
+//                          on core 1). Left out: no core preference, as on the one-core ESP32-C3.
 //
 // HOW IT WORKS (see streaming/README.md)
 //   - onHar() debounces: a new class must hold for STREAM_CONFIRM_WINDOWS results in a row before
@@ -205,15 +213,21 @@ static void netTask(void*) {
 inline void begin() {
   snprintf(boot_id, sizeof(boot_id), "%08lx", (unsigned long)esp_random());
   q = xQueueCreate(STREAM_QUEUE_LEN, sizeof(Msg));
+#ifndef STREAM_SKETCH_WIFI
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.begin(STREAM_WIFI_SSID, STREAM_WIFI_PASSWORD);   // non-blocking: the task waits for it
   // ESP32-C3 SuperMini boards have a poorly matched antenna: at full power many fail to join
   // Wi-Fi at all. 8.5 dBm is the usual fix and still reaches across a room or two.
   WiFi.setTxPower(STREAM_WIFI_TX_POWER);
-  // ESP32-C3 has ONE core: same priority as loop() (1) so the two share the CPU by time slices.
-  // A lower priority would starve if loop() never blocks.
+#endif
+  // Priority 1, the same as loop(): on the one-core ESP32-C3 the two share the CPU by time
+  // slices (a lower priority would starve if loop() never blocks).
+#ifdef STREAM_TASK_CORE
+  xTaskCreatePinnedToCore(netTask, "sgstream", 8192, nullptr, 1, nullptr, STREAM_TASK_CORE);
+#else
   xTaskCreate(netTask, "sgstream", 8192, nullptr, 1, nullptr);
+#endif
   SG_LOG("# stream: device %s, boot %s, posting to %s\n", STREAM_DEVICE_ID, boot_id, STREAM_URL);
 }
 

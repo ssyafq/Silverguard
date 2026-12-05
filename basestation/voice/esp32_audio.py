@@ -202,12 +202,47 @@ def _resample_to_16k_mono(data: np.ndarray, samplerate: int) -> np.ndarray:
     return (clipped * 32767.0).astype("<i2")
 
 
+# "I'M OK" on the watch (firmware/Esp32Watch_NewModel 0.8+). Control bytes, so they can never be part of
+# the text lines the watch prints between replies (a printed letter could otherwise fake a cancel).
+CANCELLED = b""   # instead of 'K' / 'M', or as the answer to 'Q': the user tapped I'M OK, stop
+STILL_ON = b""    # answer to 'Q': no tap, carry on
+
+
+class CheckInCancelled(Exception):
+    """The user tapped I'M OK (or pressed BOOT) on the watch while the check-in was running.
+    speak.speak() and demo.handle_event() let this one through instead of treating it as a failure."""
+
+
 def _wait_for_byte(ser: serial.Serial, expected: bytes, timeout_s: float = 2.0) -> bool:
     deadline = time.perf_counter() + timeout_s
     while time.perf_counter() < deadline:
         b = ser.read(1)
         if b == expected:
             return True
+        if b == CANCELLED:
+            raise CheckInCancelled("the user tapped I'M OK on the watch")
+    return False
+
+
+def user_said_ok_on_watch(timeout_s: float = 0.6) -> bool:
+    """Ask the watch ('Q') whether the user tapped I'M OK during this check-in.
+    False if there's no watch, or older firmware that doesn't answer 'Q'."""
+    ser = get_serial()
+    if ser is None:
+        return False
+    try:
+        ser.reset_input_buffer()
+        ser.write(b"Q")
+        ser.flush()
+        deadline = time.perf_counter() + timeout_s
+        while time.perf_counter() < deadline:
+            b = ser.read(1)
+            if b == CANCELLED:
+                return True
+            if b == STILL_ON:
+                return False
+    except Exception:
+        pass
     return False
 
 
@@ -243,6 +278,8 @@ def play_audio(data: np.ndarray, samplerate: int) -> bool:
         ser.flush()
         _wait_for_byte(ser, b"K", timeout_s=1.0)
         return True
+    except CheckInCancelled:
+        raise
     except Exception as exc:
         print(f"  [esp32_audio] Speaker playback error: {exc}")
         return False
@@ -290,6 +327,8 @@ def record_audio(seconds: float, samplerate: int = ESP32_SAMPLE_RATE) -> Optiona
 
         pcm16 = np.concatenate(collected) if collected else np.zeros(0, dtype="<i2")
         return pcm16.astype(np.float32) / 32768.0
+    except CheckInCancelled:
+        raise
     except Exception as exc:
         print(f"  [esp32_audio] Mic recording error: {exc}")
         return None

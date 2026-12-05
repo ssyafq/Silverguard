@@ -13,6 +13,7 @@ import time
 import sounddevice as sd
 import soundfile as sf
 
+from basestation.voice.esp32_audio import CheckInCancelled
 from basestation.voice.settings import AUDIO_CACHE_DIR, voice_config
 
 
@@ -78,8 +79,9 @@ def prepare(text: str, lang: str = "en") -> bool:
 def speak(text: str, lang: str = "en") -> dict:
     """Say `text` out loud. Returns which engine was used and how long it took.
 
-    Never raises: if both engines fail, it returns engine="failed" so the check-in can
-    carry on (and the log shows the problem).
+    If both engines fail it returns engine="failed" so the check-in can carry on (and the
+    log shows the problem). The one exception it raises is CheckInCancelled: the user tapped
+    I'M OK on the watch, so the check-in must stop.
     """
     start = time.perf_counter()
     voice = _voice_for(lang)
@@ -89,10 +91,14 @@ def speak(text: str, lang: str = "en") -> dict:
             _synthesise_edge(text, voice, path)
         _play_file(path)
         engine = "edge-tts"
+    except CheckInCancelled:                      # I'M OK tapped on the watch: stop talking, don't fall back
+        raise
     except Exception:
         try:
             _speak_offline(text, lang)
             engine = "pyttsx3"
+        except CheckInCancelled:
+            raise
         except Exception:
             engine = "failed"
     return {"engine": engine, "seconds": time.perf_counter() - start}

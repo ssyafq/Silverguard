@@ -26,3 +26,6 @@ espwatch/wifi_config.h
 firmware/espwatch_prototype/wifi_config.h
 
 **/wifi_config.h
+
+# Cloud streaming: real device key (copy stream_config.example.h)
+**/stream_config.h

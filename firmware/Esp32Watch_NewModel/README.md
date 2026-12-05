@@ -17,6 +17,52 @@ This is [`espwatch_prototype`](../espwatch_prototype/) with the models from `not
 - **No falling-motion stage.** On the datasets it did almost nothing. Without the gyro, its dip-only version **loses real falls** (−3.8 points on FallAllD, −7.7 on WEDA-FALL). It was added for putting the watch down, so **test that** (below) before deciding.
 - **The forest stays.** XGBoost, a 1D CNN and an SVM didn't beat it on both datasets (Stages 4–5).
 
+## Cloud streaming (0.9, 2026-12-04)
+
+Whenever Wi-Fi is up, the watch now sends its data **straight to the cloud by itself**, with or without the laptop bridge:
+
+```
+watch ──HTTPS POST + device key──► Cloud Run "silverguard-ingest" ──► Firestore ──► caregiver dashboard
+```
+
+- **What is sent** (each is one small POST):
+  - still/moving **changes**, once the new state has held for 3 s (not every 0.5 s result);
+  - every **confirmed fall** at once, with score, peak g and wrist turn;
+  - a **heartbeat** every 60 s, so the dashboard can tell "still for an hour" from "watch off".
+- **Offline:** messages wait in a queue (32) and go out in order when Wi-Fi is back. Failed sends retry after 1, 2, 4 ... up to 30 s. A wrong key (HTTP 401) or bad data (422) is dropped with a message, because retrying won't help.
+- **Doesn't slow the watch:** the HTTPS work runs in its own task on **core 0**; sampling and the fall pipeline stay on core 1 and only drop messages into the queue.
+- **Same Wi-Fi as the laptop link** (`wifi_config.h`). The laptop bridge, voice check-in and I'M OK work exactly as before, at the same time.
+- The code is `silverguard_stream.h`, the same file as in `streaming/firmware/` (it gained two opt-in switches: `STREAM_SKETCH_WIFI` to share the sketch's Wi-Fi, `STREAM_TASK_CORE` to pick the core). The hook lines in the sketch are marked `CLOUD:`.
+- **Not sent yet:** the 30 s activity levels, check-ins, battery. The ingest server only accepts `still` / `moving`, so the levels need a server change the team agrees on first (it changes the watch ↔ server format).
+
+**Setup:** copy `stream_config.example.h` to `stream_config.h` (git-ignored) and fill in `STREAM_URL` (ends in `/ingest`) and `STREAM_DEVICE_KEY`. Without that file the sketch still builds, and boot says `# cloud: OFF`. `CLOUD_STREAM 0` turns it off on purpose.
+
+**What it prints:** boot `# cloud: streaming to https://.../ingest as watch-01 ...`; every 10 s `# cloud: posted=.. failed=.. dropped=.. waiting=.. wifi=up`; on USB only, `# stream: ...` lines (Wi-Fi up/down, each change queued, send failures). **Check it worked:** `posted` goes up about once a minute with the watch still, and the dashboard's Right now card follows the watch.
+
+**Security:** anyone can POST to the ingest URL, so the device key is what stops fake data. The current key appeared in a screenshot: run `streaming/server/deploy.ps1 -Project silverguard-3cde2 -NewKey`, then paste the new key into `stream_config.h` and re-upload. The connection is encrypted, but the server's certificate isn't checked yet (`STREAM_ROOT_CA` in the config turns that on).
+
+## Home screen and I'M OK (0.8, 2026-12-04)
+
+**Home screen:** a big clock (HH:MM) and date, a battery icon with % (cyan with `+` while charging, yellow at 35% or less, red at 15% or less), a link dot (green **Connected** = the laptop bridge is connected, so the voice check-in works; yellow **Wi-Fi only**; grey **Offline**), and the Still / Moving card with the 30 s level. Each part is redrawn only when it changes, one part per loop pass, right after a sample, so the 50 Hz sampling isn't held up. The old "Peak Accel" line is gone from the screen (the Serial lines still have it).
+
+**Time:** from Wi-Fi (NTP, `TIME_ZONE` = `SGT-8`, Singapore / Malaysia). Each time it syncs, it's written to the watch's PCF85063 clock chip, so after a reboot without Wi-Fi the clock still shows the right time. Before the first sync it shows `--:--` and "Waiting for Wi-Fi time". Boot prints `# clock: ...`.
+
+**I'M OK stops the voice check-in.** Before, tapping I'M OK (or BOOT) only ended the alarm on the watch: the laptop kept talking and could still send the Telegram alert. Now:
+- After the tap, the watch answers the laptop's next play (`P`) or record (`L`) request with the byte **0x18** instead of `K` / `M`, and doesn't play or record. The bridge (`basestation/voice/esp32_audio.py`) raises `CheckInCancelled` and stops with **no alert** (outcome `no_alert_watch_ok`).
+- The tap is also caught **while** the watch is talking or recording (checked every ~0.1 s), not only between requests.
+- Before sending any alert, the bridge asks **`Q`**: the watch answers 0x18 (they tapped I'M OK) or 0x06 (no). This covers a tap while Whisper / Claude were working.
+- The bridge's `r` at the end of the check-in clears it; so does the next fall.
+- The screen shows a green "OK, glad you're fine" card for 4 s with a soft two-note chime.
+- A tap **after** the Telegram alert has gone out doesn't take it back; the log says so.
+- Control bytes, not letters, so a printed text line can never look like a cancel.
+- The I'M OK half of the alert screen now says "Tap here if you're OK (stops the voice check-in)".
+
+Needs the updated bridge (same commit). An older bridge ignores 0x18 and works as before; an older watch never sends it, and `Q` just times out (0.6 s) before the alert.
+
+**The screen was never compiled in before (fixed 2026-12-04).** The sketch included the library as `#if ENABLE_SCREEN && __has_include(<Arduino_GFX_Library.h>)`. The Arduino tools only add a library to the build when they see its `#include`, and `__has_include` is false until it's added, so the screen code was always left out, even with the library installed (boot line `# note: install 'GFX Library for Arduino'...`, and a black screen). It's a plain `#include` now: without the library, the build stops with an error instead of quietly dropping the screen. The first build with it takes several minutes (the library has ~100 files). With the screen, the sketch is 1,926,987 bytes (61% of Huge APP).
+
+**Checked on the laptop (2026-12-04):** compiles for the ESP32-S3 (esp32 core 3.3.13, GFX Library for Arduino 1.7.0, Huge APP): 1,861,987 bytes (59%). The bridge side has unit tests (`tests/test_watch_ok_cancel.py`). **Not yet run on the watch.** To check: the clock appears after Wi-Fi connects and survives a reboot with Wi-Fi off; the battery % matches `batt=` in the status line and turns cyan on USB; tap I'M OK while the watch is saying "Are you okay?" and while it's listening: it should go quiet at once, the bridge should print `I'M OK tapped on the watch → check-in stopped, no alert`, and no Telegram message should arrive; and `dropped` in the status line stays 0 while the clock changes minute.
+
 ## Sensor filter fix (falls were hard to trigger)
 
 `espwatch_prototype` set the QMI8658 to `CTRL5 = 0x11`: the low-pass filter on, in its **narrowest** mode (2.66% of the 62.5 Hz output rate, about 1.7 Hz). That smooths a fall's impact spike away, so on the watch falls rarely reached the 2.5 g trigger and looked soft to the forest. The fall model was trained on data filtered at about 25 Hz, and the MPU-6050 prototype used ~21 Hz.
@@ -56,12 +102,14 @@ This sketch sets the output rate to ~125 Hz (`CTRL2 = 0x36`, `CTRL3 = 0x76`) and
 | `sg_xgb.h`, `sg_xgb_model.h`, `sg_xgb_test_vectors.h` | Activity model, copied from `notebooks/still-moving-DL/export/` (Stage 8) |
 | `watch_setup.h` | Calibration (offset, gain per axis) and the activity model's axes for **this** watch. Placeholders for now |
 | `wifi_config.example.h` | Copy to `wifi_config.h` and fill in (git-ignored) |
+| `silverguard_stream.h` | Cloud streaming (copy of `streaming/firmware/watch_streaming/silverguard_stream.h`; keep the copies identical) |
+| `stream_config.example.h` | Copy to `stream_config.h` and put in the ingest URL + device key (git-ignored) |
 | `voice_prompts.h` | **Generated** by `make_voice_prompts.py`: the spoken calibration instructions |
 
 ## Setup
 
 Same as `espwatch_prototype`:
-1. Copy `wifi_config.example.h` to `wifi_config.h` and fill in your 2.4 GHz hotspot.
+1. Copy `wifi_config.example.h` to `wifi_config.h` and fill in your 2.4 GHz hotspot. For cloud streaming, also copy `stream_config.example.h` to `stream_config.h` (see Cloud streaming above).
 2. In the Arduino IDE, install **GFX Library for Arduino** (by moononournation) for the screen. Without it the sketch still runs, just without the screen.
 3. Board: **ESP32S3 Dev Module**, esp32 core 3.x, **USB CDC On Boot: Enabled**, **Partition Scheme: "Huge APP (3MB No OTA/1MB SPIFFS)"**. The sketch is about 1.24 MB *without* the screen library (94% of the default 1.25 MB app space; the old sketch was 79%), so with the screen library it won't fit the default. With Huge APP it uses 39%.
 4. Upload, then open the Serial Monitor (115200). You should see:

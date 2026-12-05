@@ -58,7 +58,7 @@ def fmt_age(seconds: float) -> str:
 def fmt_event_time(t: datetime, now: datetime, offset_h: float) -> str:
     lt, ln = local(t, offset_h), local(now, offset_h)
     days = (ln.date() - lt.date()).days
-    day = "Today" if days == 0 else "Yest" if days == 1 else lt.strftime("%a")
+    day = "Today" if days == 0 else "Yest" if days == 1 else lt.strftime("%a") if days < 7 else lt.strftime("%d %b")
     return f"{day} {lt:%H:%M}"
 
 

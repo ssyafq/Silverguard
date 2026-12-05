@@ -3,12 +3,14 @@
 Run locally (from the project folder):
     .venv\\Scripts\\streamlit run basestation/dashboard/app.py
 
-Uses built-in sample data until Supabase keys are set in .streamlit/secrets.toml
-(locally) or in the Streamlit Cloud app's Secrets (online).
+Uses built-in sample data until FIRESTORE_PROJECT is set, either in .streamlit/secrets.toml
+(locally) or as an environment variable (Cloud Run, see deploy.ps1). Locally, Firestore uses
+your gcloud login: run `gcloud auth application-default login` once.
 """
 
 import base64
 import hmac
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from html import escape
@@ -23,7 +25,7 @@ import streamlit as st
 import yaml
 
 from basestation.dashboard import metrics as M
-from basestation.dashboard.data import SampleSource, SupabaseSource
+from basestation.dashboard.data import FirestoreSource, SampleSource
 
 st.set_page_config(page_title="SilverGuard", page_icon="🛡️", layout="wide", initial_sidebar_state="collapsed")
 
@@ -46,10 +48,13 @@ ELDER = escape(CFG["elder_name"])
 
 
 def secret(name: str, default=None):
+    """From .streamlit/secrets.toml if there is one, else from an environment variable
+    of the same name in capitals (how Cloud Run passes settings and Secret Manager values)."""
     try:
-        return st.secrets.get(name, default)
+        value = st.secrets.get(name)
     except Exception:                       # no secrets file at all
-        return default
+        value = None
+    return value or os.environ.get(name.upper()) or default
 
 
 def password_gate() -> None:
@@ -67,13 +72,13 @@ def password_gate() -> None:
 
 
 @st.cache_resource
-def live_source(url: str, key: str) -> SupabaseSource:
-    return SupabaseSource(url, key)
+def live_source(project: str, device_id: str) -> FirestoreSource:
+    return FirestoreSource(project, device_id)
 
 
 @st.cache_data(ttl=5, show_spinner=False)
-def load_live(url: str, key: str) -> dict:
-    return live_source(url, key).load()
+def load_live(project: str, device_id: str) -> dict:
+    return live_source(project, device_id).load()
 
 
 def tlocal(t: datetime, fmt: str = "%H:%M") -> str:
@@ -179,11 +184,17 @@ def render_event_banner(source, data: dict) -> None:
         headline, said = "asked for help", f"They said {escape(M.what_they_said(e, data['checkins']))}. "
     elif reply == "none":
         headline, said = "no reply to check-in", f"Asked {'twice' if len(cs) == 2 else f'{len(cs)}×'}, no answer. "
+    elif datetime.now(timezone.utc) - e["t"] > timedelta(minutes=5):   # check-in should be long over
+        headline, said = "still open", "No check-in result was recorded for it. "
     else:
         headline, said = "checking in now", ""
+    if M.local(e["t"], OFFSET).date() != M.local(datetime.now(timezone.utc), OFFSET).date():
+        when = M.fmt_event_time(e["t"], datetime.now(timezone.utc), OFFSET)     # e.g. "24 Nov 12:29"
     alerted = (f"You were alerted at {tlocal(e['alerted_at'], '%H:%M:%S')} "
                f"({M.fmt_age((datetime.now(timezone.utc) - e['alerted_at']).total_seconds())}). Not acknowledged yet."
-               if e.get("alerted_at") else "The base station is talking to them now.")
+               if e.get("alerted_at") else
+               f"Mark it resolved once you know {ELDER} is safe." if headline == "still open" else
+               "The base station is talking to them now.")
     with st.container(key="banner_alert"):
         c1, c2, c3 = st.columns([6, 1.1, 1.4], vertical_alignment="center")
         c1.html(f"""<div class="banner alert">{WARN_ALERT}<div>
@@ -409,11 +420,11 @@ st.markdown(f"<style>{(Path(__file__).with_name('style.css')).read_text(encoding
             unsafe_allow_html=True)
 password_gate()
 
-URL, KEY = secret("SUPABASE_URL"), secret("SUPABASE_SECRET_KEY")
+PROJECT, DEVICE = secret("FIRESTORE_PROJECT"), secret("device_id", CFG.get("device_id", "watch-01"))
 with st.sidebar:
     st.markdown("**Data source**")
-    use_sample = st.toggle("Use sample data", value=not (URL and KEY), disabled=not (URL and KEY),
-                           help=None if (URL and KEY) else "Add Supabase keys to the secrets to use live data")
+    use_sample = st.toggle("Use sample data", value=not PROJECT, disabled=not PROJECT,
+                           help=None if PROJECT else "Set FIRESTORE_PROJECT to use live data")
     if use_sample:
         st.markdown("**Demo switches** (sample data only)")
         sim_base = st.checkbox("Base station offline")
@@ -432,9 +443,9 @@ def body() -> None:
         source.simulate(sim_base, sim_watch)
         data = source.load()
     else:
-        source = live_source(URL, KEY)
         try:
-            data = load_live(URL, KEY)
+            source = live_source(PROJECT, DEVICE)
+            data = load_live(PROJECT, DEVICE)
         except Exception as err:            # never show stale numbers as if they were fine
             render_header(None, False)
             st.error(f"Can't reach the database, so this page can't show {CFG['elder_name']}'s status. "

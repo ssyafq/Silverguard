@@ -13,14 +13,27 @@
 //   - still / moving every 0.5 s: the old HAR forest, unchanged (the team hasn't decided yet which still/moving
 //                  answer the inactivity alert uses; Whats-Next.md section 2).
 //   - calibration: every sample goes through to_model_frame() (watch_setup.h) before any model.
+//   - 0.8: home screen with the time (Wi-Fi time, kept in the PCF85063 clock chip), date, battery and link.
+//          I'M OK (screen or BOOT) during the laptop's voice check-in now STOPS it: the watch answers the
+//          laptop's next play / record request with 0x18 instead of playing or recording, and 'Q' asks
+//          "did they tap I'M OK?" (basestation/voice/esp32_audio.py: CANCELLED, user_said_ok_on_watch).
+//   - 0.9: cloud streaming (silverguard_stream.h, from streaming/): whenever Wi-Fi is up the watch POSTs
+//          still/moving CHANGES, confirmed falls and a heartbeat every minute to the Cloud Run ingest service,
+//          which writes them to Firestore for the caregiver dashboard. Runs in its own task on core 0, queues
+//          while offline, and works with or without the laptop bridge. Lines marked "CLOUD:".
 //
 // Wi-Fi: copy wifi_config.example.h to wifi_config.h and put in your hotspot (2.4 GHz). git-ignored.
+// Cloud: copy stream_config.example.h to stream_config.h and put in the ingest URL + device key. git-ignored.
+//        Without it the sketch still builds; it just doesn't stream (the boot log says so).
 
 #include <Wire.h>
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <ESP_I2S.h>
 #include <Preferences.h>    // the calibration is kept in flash (NVS) across reboots
+#include <time.h>
+#include <sys/time.h>
+#include <esp_sntp.h>       // Wi-Fi time (NTP)
 
 #include "fall_features.h"
 #include "fall_model.h"     // fall forest + FALL_TRIGGER_G, FALL_PROBA_THRESHOLD, FALL_WIN
@@ -33,6 +46,19 @@
   #include "wifi_config.h"
 #else
   #error "Copy wifi_config.example.h to wifi_config.h and put in your hotspot name and password."
+#endif
+
+// CLOUD: Wi-Fi -> Cloud Run ingest -> Firestore. 1 = on when stream_config.h exists, 0 = off.
+#define CLOUD_STREAM  1
+#if CLOUD_STREAM && __has_include("stream_config.h")
+  #define HAS_CLOUD 1
+  #define STREAM_SKETCH_WIFI                                     // share this sketch's Wi-Fi (wifi_config.h)
+  #define STREAM_TASK_CORE      0                                // TLS on core 0, away from the 50 Hz loop (core 1)
+  #define STREAM_DETECTOR       "har_rf_esp32watch_v0.9"         // still/moving forest (har_model.h)
+  #define STREAM_FALL_DETECTOR  "fall_rf30_accel_esp32watch_v0.9" // accel-only fall pipeline
+  #include "silverguard_stream.h"                                // includes stream_config.h
+#else
+  #define HAS_CLOUD 0
 #endif
 
 // ---------------- switches ----------------
@@ -57,6 +83,7 @@
                             //     bridge dashboard. Sleep isn't reliable until the axes are set (a watch lying
                             //     still on a table looks asleep). RAW_STREAM recordings keep the model's real
                             //     4-class answer. 1 = show Sleeping again.
+#define TIME_ZONE     "SGT-8"  // POSIX time zone for the clock: Singapore / Malaysia, UTC+8, no daylight saving
 #define CAL_VOICE     1    // 1 = the speaker tells the user each calibration step ("Stand the watch on its left
                             //     edge" ...). 0 = beeps only. Phrases: make_voice_prompts.py -> voice_prompts.h
 
@@ -65,7 +92,10 @@
   #include "sg_xgb_test_vectors.h"
 #endif
 
-#if ENABLE_SCREEN && __has_include(<Arduino_GFX_Library.h>)
+// A plain #include, not behind __has_include: the Arduino tools only add a library to the build when they see its
+// #include, and __has_include is false until it's added, so the old guard compiled the screen out every time.
+// If this line fails, install "GFX Library for Arduino" (by moononournation), or set ENABLE_SCREEN 0.
+#if ENABLE_SCREEN
   #include <Arduino_GFX_Library.h>
   #define HAS_ARDUINO_GFX 1
 #else
@@ -124,7 +154,7 @@ bool     audio_ok = false;
 //   AXP2101 PMIC: I2C addr = 0x34 (controls DSI_PWR_EN & battery fuel gauge)
 //   QMI8658 IMU: INT = 21, I2C addr = 0x6B
 //   Buttons: BOOT = GPIO 0 (active LOW), PWR = GPIO 10
-const char*    FW_VERSION    = "Esp32Watch NewModel 0.7 (espwatch_prototype 0.6 + accel-only fall forest + 30 s activity model)";
+const char*    FW_VERSION    = "Esp32Watch NewModel 0.9 (0.8 + cloud streaming: still/moving changes, falls, heartbeat -> Cloud Run -> Firestore)";
 const int      SDA_PIN       = 15;
 const int      SCL_PIN       = 14;
 const int      IMU_INT_PIN   = 21;
@@ -213,6 +243,12 @@ bool     help_sent     = false;      // true = "NEED HELP" was tapped or 30 s co
 uint32_t alarm_start_ms = 0;         // millis() when the fall alarm started
 uint32_t last_alert_ms  = 0;
 int      last_har       = -1;        // 0 = Still, 1 = Moving
+
+// I'M OK during the laptop's voice check-in (see the 0.8 note at the top). Control bytes, never in printed text.
+const uint8_t REPLY_CANCELLED = 0x18;  // instead of 'K' / 'M', or answer to 'Q': the user tapped I'M OK
+const uint8_t REPLY_STILL_ON  = 0x06;  // answer to 'Q': no tap
+bool     user_ok_cancel  = false;    // tapped I'M OK during this alarm: refuse the laptop's audio until it sends 'r'
+bool     ok_tap_in_audio = false;    // the tap was seen inside a play / record request: resume once it's answered
 float    last_peak_g    = 1.0f;
 
 float    vx[VEC_RING], vy[VEC_RING], vz[VEC_RING];   // accel x/y/z history (g) for the confirmation stage
@@ -610,12 +646,24 @@ bool readExact(Stream& src, uint8_t* dst, size_t len, uint32_t timeoutMs = 1500)
   return got == len;
 }
 
+// During a fall alert: is I'M OK being pressed right now (top half of the screen, or BOOT)? Used inside the play /
+// record requests, which can keep the loop busy for seconds while the laptop's check-in talks and listens.
+bool okPressedNow() {
+  if (!alarm_active) return false;
+  if (digitalRead(BTN_BOOT_PIN) == LOW) return true;
+  uint16_t tx, ty;
+  return readTouch(tx, ty) && ty < (LCD_HEIGHT / 2);
+}
+
+void noteOkTap() { user_ok_cancel = true; ok_tap_in_audio = true; }   // the loop resumes once the reply is sent
+
 // 'P' + uint16_le(n) + int16_le[n]  -> play on the speaker, reply 'K'   (same protocol as the USB prototype)
+// After I'M OK: read the samples but don't play them, and reply REPLY_CANCELLED instead of 'K'.
 void handlePlay(Stream& src) {
   uint8_t hdr[2];
   if (!readExact(src, hdr, 2, 1000)) return;
   uint16_t n_total = hdr[0] | (hdr[1] << 8);
-  if (n_total == 0) { writeSilenceI2S(); src.write('K'); return; }
+  if (n_total == 0) { writeSilenceI2S(); src.write(user_ok_cancel ? REPLY_CANCELLED : (uint8_t)'K'); return; }
 
   const size_t CHUNK = 128;
   int16_t pcm[CHUNK], stereo[CHUNK * 2];
@@ -623,27 +671,33 @@ void handlePlay(Stream& src) {
   while (remaining > 0) {
     uint16_t n = remaining > CHUNK ? CHUNK : remaining;
     if (!readExact(src, (uint8_t*)pcm, n * sizeof(int16_t), 1500)) return;
-    if (audio_ok) {
+    if (audio_ok && !user_ok_cancel) {
       for (uint16_t i = 0; i < n; i++) stereo[2 * i] = stereo[2 * i + 1] = pcm[i];
       i2s.write((uint8_t*)stereo, n * 2 * sizeof(int16_t));
     }
     remaining -= n;
   }
-  src.write('K');
+  if (!user_ok_cancel && okPressedNow()) noteOkTap();
+  if (user_ok_cancel) writeSilenceI2S();
+  src.write(user_ok_cancel ? REPLY_CANCELLED : (uint8_t)'K');
 }
 
 // 'L' + uint16_le(n)  -> reply 'M' + int16_le[n] from the mic   (same protocol as the USB prototype)
+// After I'M OK: reply REPLY_CANCELLED instead. A tap during the recording sends silence for the rest of it.
 void handleListen(Stream& src) {
   uint8_t hdr[2];
   if (!readExact(src, hdr, 2, 1000)) return;
   uint16_t remaining = hdr[0] | (hdr[1] << 8);
+  if (user_ok_cancel) { src.write(REPLY_CANCELLED); return; }
   src.write('M');
 
   const size_t CHUNK = 128;
   int16_t stereo[CHUNK * 2], mono[CHUNK];
+  uint32_t chunks = 0;
   while (remaining > 0) {
     uint16_t n = remaining > CHUNK ? CHUNK : remaining;
-    size_t got = audio_ok ? i2s.readBytes((char*)stereo, n * 2 * sizeof(int16_t)) : 0;
+    if (!user_ok_cancel && ++chunks % 12 == 0 && okPressedNow()) noteOkTap();   // every ~0.1 s
+    size_t got = (audio_ok && !user_ok_cancel) ? i2s.readBytes((char*)stereo, n * 2 * sizeof(int16_t)) : 0;
     size_t frames = got / (2 * sizeof(int16_t));
     for (uint16_t i = 0; i < n; i++)
       mono[i] = i < frames ? (stereo[2 * i] != 0 ? stereo[2 * i] : stereo[2 * i + 1]) : 0;   // mic is on one slot
@@ -703,54 +757,225 @@ void testMicLevel() {
   Out.printf("# mic test: %lu frames (expected %lu). %s\n", (unsigned long)frames_total, (unsigned long)(2 * AUDIO_RATE), verdict);
 }
 
-// ---------------- CO5300 AMOLED Screen UI ----------------
-void drawMonitoringScreen(int har, float peak_g, bool force_clear = false) {
-#if HAS_ARDUINO_GFX
-  if (force_clear) {
-    gfx->fillScreen(0x0000);  // Black background saves AMOLED battery
-    gfx->setTextColor(0xFFFF);
-    gfx->setTextSize(3);
-    gfx->setCursor(55, 40);
-    gfx->print("SILVERGUARD");
+// ---------------- clock: Wi-Fi time (NTP), kept in the PCF85063 clock chip across reboots ----------------
+const uint8_t  RTC_ADDR   = 0x51;
+volatile bool  ntp_synced = false;             // set by the SNTP callback; the loop then saves the time to the chip
+
+uint8_t bcd2dec(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
+uint8_t dec2bcd(uint8_t v) { return ((v / 10) << 4) | (v % 10); }
+bool    clockValid()       { return time(nullptr) > 1735689600; }   // later than 1 Jan 2025 = it has been set
+
+// The chip holds LOCAL time (TIME_ZONE). PCF85063 registers 0x04..0x0A: seconds (bit 7 = the oscillator stopped,
+// so the time is not valid), minutes, hours (24 h), day, weekday, month, year 00..99.
+bool rtcToSystem() {
+  Wire.beginTransmission(RTC_ADDR);
+  Wire.write(0x04);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom(RTC_ADDR, (uint8_t)7) != 7) return false;
+  uint8_t r[7];
+  for (int i = 0; i < 7; i++) r[i] = Wire.read();
+  if (r[0] & 0x80) return false;
+  struct tm t = {};
+  t.tm_sec  = bcd2dec(r[0] & 0x7F); t.tm_min = bcd2dec(r[1] & 0x7F); t.tm_hour = bcd2dec(r[2] & 0x3F);
+  t.tm_mday = bcd2dec(r[3] & 0x3F); t.tm_mon = bcd2dec(r[5] & 0x1F) - 1; t.tm_year = bcd2dec(r[6]) + 100;
+  t.tm_isdst = -1;
+  if (t.tm_mon < 0 || t.tm_mon > 11 || t.tm_mday < 1) return false;
+  struct timeval tv = {mktime(&t), 0};
+  settimeofday(&tv, nullptr);
+  return clockValid();
+}
+
+void systemToRtc() {
+  time_t now = time(nullptr);
+  struct tm t;
+  localtime_r(&now, &t);
+  Wire.beginTransmission(RTC_ADDR);
+  Wire.write(0x04);
+  Wire.write(dec2bcd(t.tm_sec));                  // writing the seconds also clears the "oscillator stopped" bit
+  Wire.write(dec2bcd(t.tm_min));
+  Wire.write(dec2bcd(t.tm_hour));
+  Wire.write(dec2bcd(t.tm_mday));
+  Wire.write((uint8_t)t.tm_wday);
+  Wire.write(dec2bcd(t.tm_mon + 1));
+  Wire.write(dec2bcd(t.tm_year % 100));
+  bool ok = Wire.endTransmission() == 0;
+  Out.printf("# clock: Wi-Fi time %04d-%02d-%02d %02d:%02d:%02d, %s\n", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday,
+             t.tm_hour, t.tm_min, t.tm_sec, ok ? "saved in the clock chip" : "clock chip did not answer (not saved)");
+}
+
+void onTimeSync(struct timeval*) { ntp_synced = true; }
+
+void initClock() {
+  setenv("TZ", TIME_ZONE, 1);
+  tzset();
+  bool from_chip = rtcToSystem();
+  sntp_set_time_sync_notification_cb(onTimeSync);
+  configTzTime(TIME_ZONE, "pool.ntp.org", "time.google.com");   // keeps retrying until Wi-Fi is up
+  if (from_chip) {
+    time_t now = time(nullptr);
+    struct tm t;
+    localtime_r(&now, &t);
+    Out.printf("# clock: %02d:%02d from the clock chip; Wi-Fi time will correct it\n", t.tm_hour, t.tm_min);
+  } else {
+    Out.println("# clock: not set yet; it shows --:-- until the watch gets the time over Wi-Fi");
   }
-  // Battery indicator
-  int batt = readBatteryPercent();
-  gfx->fillRect(40, 95, 330, 35, 0x0000);
-  gfx->setTextSize(2);
-  gfx->setTextColor(0x07E0);  // Green
-  gfx->setCursor(55, 100);
-  if (batt >= 0) gfx->printf("Battery: %d%%", batt);
-  else           gfx->print("Watch Monitoring");
+}
 
-  // Activity card
-  uint16_t cardColor = (har == 1) ? 0x03EF : 0x2104;  // Cyan-blue when Moving, dark grey when Still
-  gfx->fillRoundRect(35, 160, 340, 160, 20, cardColor);
-  gfx->setTextColor(0xFFFF);
-  gfx->setTextSize(2);
-  gfx->setCursor(130, 185);
-  gfx->print("ACTIVITY");
-  gfx->setTextSize(5);
-  gfx->setCursor((har == 1) ? 115 : 130, 235);
-  gfx->print((har >= 0 && har <= 1) ? ACTIVITY_NAME[har] : "Ready");
+// ---------------- battery (AXP2101) ----------------
+bool batteryCharging() {
+  uint8_t st = readRegAddr(PMIC_ADDR, 0x01);       // status 2: bits 6:5 = 01 while charging (as XPowersLib reads it)
+  return st != 0xFF && ((st >> 5) & 0x03) == 0x01;
+}
 
-  // Peak G footer
-  gfx->fillRect(35, 350, 340, 50, 0x0000);
-  gfx->setTextSize(2);
-  gfx->setTextColor(0xC618);
-  gfx->setCursor(95, 365);
-  gfx->printf("Peak Accel: %.2f g", peak_g);
+// ---------------- CO5300 AMOLED screen: home screen ----------------
+// 410 x 502. Drawn in pieces, each only when it changes, and at most one piece per loop pass, so drawing never
+// holds up the 50 Hz sampling for long (a full-screen fill takes ~40 ms = 2 missed samples; one clock digit ~2 ms).
+//   status row : link dot (green = laptop connected, so the voice check-in works; yellow = Wi-Fi only) | battery
+//   clock      : HH:MM, big            date: "Fri 4 Dec"
+//   card       : Still / Moving + the 30 s level; for 4 s after I'M OK: "OK, glad you're fine"
+const uint16_t C_BLACK = 0x0000, C_WHITE = 0xFFFF, C_GREY = 0x8410, C_LIGHT = 0xC618, C_DIM = 0x4208,
+               C_GREEN = 0x07E0, C_YELLOW = 0xFFE0, C_RED = 0xF800, C_CYAN = 0x07FF,
+               C_TEAL = 0x03EF, C_CARD = 0x2104, C_OKGREEN = 0x05E0;
+const int      CLOCK_SIZE = 12, CLOCK_Y = 92;      // text size 12: each character is 72 x 96 px
+char     home_clock[6] = "";                        // what is on the screen now ("" = not drawn)
+char     home_date[24] = "";
+int      home_batt = -2, home_link = -1, home_har = -2, home_level = -2;
+bool     home_chg = false, home_banner = false, home_card = false;
+int      cur_har = -1;                              // latest still / moving answer (runModels)
+uint32_t ok_banner_until = 0;                       // millis() until "OK, glad you're fine" covers the card
+
+int textW(const char* s, int size) { return (int)strlen(s) * 6 * size; }
+
+void printCentered(const char* s, int y, int size, uint16_t fg) {
+#if HAS_ARDUINO_GFX
+  gfx->setTextSize(size);
+  gfx->setTextColor(fg);
+  gfx->setCursor((LCD_WIDTH - textW(s, size)) / 2, y);
+  gfx->print(s);
 #endif
 }
 
-// The 30 s activity level, under the footer. label -1 = no answer yet (the first one comes after 30 s).
-void drawActivityLevel(int label) {
+void drawClockText(const char* hhmm) {               // redraw only the characters that changed
 #if HAS_ARDUINO_GFX
-  gfx->fillRect(35, 410, 340, 40, 0x0000);
+  int x0 = (LCD_WIDTH - textW("00:00", CLOCK_SIZE)) / 2;
+  gfx->setTextSize(CLOCK_SIZE);
+  gfx->setTextColor(C_WHITE, C_BLACK);               // with a background colour each glyph clears its own cell
+  for (int i = 0; i < 5; i++) {
+    if (home_clock[0] && home_clock[i] == hhmm[i]) continue;
+    gfx->setCursor(x0 + i * 6 * CLOCK_SIZE, CLOCK_Y);
+    gfx->print(hhmm[i]);
+  }
+#endif
+  strcpy(home_clock, hhmm);
+}
+
+void drawDate(const char* d, bool valid) {
+#if HAS_ARDUINO_GFX
+  gfx->fillRect(0, 200, LCD_WIDTH, 36, C_BLACK);
+  printCentered(d, valid ? 205 : 210, valid ? 3 : 2, valid ? C_LIGHT : C_GREY);
+#endif
+  strncpy(home_date, d, sizeof(home_date) - 1);
+}
+
+void drawLink(int link) {                            // 0 offline, 1 Wi-Fi only, 2 laptop connected
+#if HAS_ARDUINO_GFX
+  gfx->fillRect(0, 14, 215, 40, C_BLACK);
+  uint16_t c = link == 2 ? C_GREEN : link == 1 ? C_YELLOW : C_GREY;
+  gfx->fillCircle(38, 34, 8, c);
   gfx->setTextSize(2);
-  gfx->setTextColor(activityTrusted() ? 0xFFE0 : 0x8410);    // yellow, or grey while the watch isn't set up
-  gfx->setCursor(70, 420);
-  if (label >= 0 && label < SG_N_CLASSES) gfx->printf("Level (30 s): %s%s", LEVEL_NAME[label], activityTrusted() ? "" : "*");
-  else                                    gfx->print("Level (30 s): ...");
+  gfx->setTextColor(c);
+  gfx->setCursor(54, 27);
+  gfx->print(link == 2 ? "Connected" : link == 1 ? "Wi-Fi only" : "Offline");
+#endif
+  home_link = link;
+}
+
+void drawBattery(int pct, bool chg) {
+#if HAS_ARDUINO_GFX
+  const int bx = 322, by = 21, bw = 54, bh = 26;
+  gfx->fillRect(215, 14, LCD_WIDTH - 215, 40, C_BLACK);
+  uint16_t c = pct < 0 ? C_GREY : chg ? C_CYAN : pct <= 15 ? C_RED : pct <= 35 ? C_YELLOW : C_GREEN;
+  gfx->drawRoundRect(bx, by, bw, bh, 5, C_WHITE);
+  gfx->fillRect(bx + bw, by + 8, 4, bh - 16, C_WHITE);                         // the battery's nub
+  if (pct > 0) gfx->fillRect(bx + 3, by + 3, (bw - 6) * pct / 100, bh - 6, c);
+  char t[8];
+  if (pct < 0) strcpy(t, "--%");
+  else snprintf(t, sizeof(t), "%s%d%%", chg ? "+" : "", pct);
+  gfx->setTextSize(2);
+  gfx->setTextColor(c);
+  gfx->setCursor(bx - 10 - textW(t, 2), by + 5);
+  gfx->print(t);
+#endif
+  home_batt = pct; home_chg = chg;
+}
+
+void drawCard() {
+  bool banner = millis() < ok_banner_until;
+#if HAS_ARDUINO_GFX
+  const int x = 30, y = 262, w = 350, h = 150;
+  if (banner) {
+    gfx->fillRoundRect(x, y, w, h, 24, C_OKGREEN);
+    printCentered("OK", y + 22, 6, C_WHITE);
+    printCentered("Glad you're fine", y + 98, 3, C_WHITE);
+  } else {
+    gfx->fillRoundRect(x, y, w, h, 24, cur_har == 1 ? C_TEAL : C_CARD);
+    printCentered((cur_har >= 0 && cur_har <= 1) ? ACTIVITY_NAME[cur_har] : "Ready", y + 30, 5, C_WHITE);
+    char lv[40];
+    if (shown_label >= 0 && shown_label < SG_N_CLASSES)
+      snprintf(lv, sizeof(lv), "Level (30 s): %s%s", LEVEL_NAME[shown_label], activityTrusted() ? "" : "*");
+    else
+      strcpy(lv, "Level (30 s): ...");
+    printCentered(lv, y + 105, 2, activityTrusted() ? C_YELLOW : C_LIGHT);
+  }
+#endif
+  home_card = true; home_banner = banner; home_har = cur_har; home_level = shown_label;
+}
+
+// Called from the loop (not during a fall alert or calibration). all = draw every piece now.
+void homeTick(bool all = false) {
+#if HAS_ARDUINO_GFX
+  static uint32_t last_check = 0, last_batt = 0;
+  if (!all && millis() - last_check < 250) return;
+  last_check = millis();
+
+  char hhmm[6], date[24];
+  bool valid = clockValid();
+  if (valid) {
+    static const char* WD[7]  = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    static const char* MO[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    time_t now = time(nullptr);
+    struct tm t;
+    localtime_r(&now, &t);
+    snprintf(hhmm, sizeof(hhmm), "%02d:%02d", t.tm_hour, t.tm_min);
+    snprintf(date, sizeof(date), "%s %d %s", WD[t.tm_wday], t.tm_mday, MO[t.tm_mon]);
+  } else {
+    strcpy(hhmm, "--:--");
+    strcpy(date, "Waiting for Wi-Fi time");
+  }
+  if (strcmp(hhmm, home_clock) != 0) { drawClockText(hhmm); if (!all) return; }
+  if (strcmp(date, home_date) != 0)  { drawDate(date, valid); if (!all) return; }
+
+  int link = (client && client.connected()) ? 2 : (WiFi.status() == WL_CONNECTED ? 1 : 0);
+  if (all || link != home_link) { drawLink(link); if (!all) return; }
+
+  if (all || home_batt == -2 || millis() - last_batt >= 30000) {   // the fuel gauge changes slowly
+    last_batt = millis();
+    int pct = readBatteryPercent();
+    bool chg = batteryCharging();
+    if (all || pct != home_batt || chg != home_chg) { drawBattery(pct, chg); if (!all) return; }
+  }
+
+  bool banner = millis() < ok_banner_until;
+  if (all || !home_card || banner != home_banner || cur_har != home_har || shown_label != home_level) drawCard();
+#endif
+}
+
+void drawHome() {                                    // whole screen (boot, after an alert or calibration)
+#if HAS_ARDUINO_GFX
+  gfx->fillScreen(C_BLACK);                          // black background saves AMOLED battery
+  home_clock[0] = 0; home_date[0] = 0; home_card = false;
+  printCentered("SilverGuard", 458, 2, C_DIM);
+  homeTick(true);
 #endif
 }
 
@@ -778,9 +1003,8 @@ void drawFallAlertScreen(int seconds_left, bool escalated) {
   gfx->setTextSize(5);
   gfx->setCursor(95, 75);
   gfx->print("I'M OK");
-  gfx->setTextSize(2);
-  gfx->setCursor(70, 150);
-  gfx->print("Tap here to cancel");
+  printCentered("Tap here if you're OK", 150, 2, 0xFFFF);
+  printCentered("(stops the voice check-in)", 180, 2, 0xFFFF);
 
   // Bottom half (y: 251..502): Giant RED "NEED HELP" button + countdown
   gfx->fillRect(0, LCD_HEIGHT / 2, LCD_WIDTH, LCD_HEIGHT / 2, 0xF800);
@@ -1056,7 +1280,6 @@ void reportActivity() {
              millis() / 1000.0f, DASH_NAME[label], activityTrusted() ? "" : " [watch not set up yet]",
              shown_proba[0], shown_proba[1], shown_proba[2], shown_proba[3], act_us / 1000.0f);
 #endif
-  drawActivityLevel(label);
 }
 
 // Every 0.5 s: run both models on the newest samples in the rings.
@@ -1094,8 +1317,11 @@ void runModels() {
   if (har_changed) {
     last_har = har;
     last_peak_g = peak;
-    drawMonitoringScreen(har, peak, false);
+    cur_har = har;                                   // the home screen's card picks it up (homeTick)
   }
+#if HAS_CLOUD
+  sgstream::onHar(har);                              // CLOUD: queues only a change that held for 3 s
+#endif
 
   uint32_t newest = sample_index - 1;               // index of the last sample in the window
   bool new_candidate = fall && !pending && newest >= lockout_until;
@@ -1195,6 +1421,9 @@ void confirmPending(bool data_ok) {
   }
 
   falls++;
+#if HAS_CLOUD
+  sgstream::sendFall(pend_score, pend_peak, turn);      // CLOUD: confirmed fall goes online at once (queued if offline)
+#endif
   last_fall_ms = millis();
   last_fall_score = pend_score;
   fall_in_window = true;                              // the dashboard's timeline marks this 30 s with '!'
@@ -1215,13 +1444,20 @@ void confirmPending(bool data_ok) {
   help_sent      = false;
   alarm_start_ms = millis();
   last_alert_ms  = millis();
+  user_ok_cancel = false;                              // a new alarm: the laptop's check-in may talk and listen
   drawFallAlertScreen(CHECKIN_MS / 1000, false);
   Out.println("Check-in active on watch screen: tap green (i'm ok), tap red (need help), press BOOT, or send 'r'.");
 #endif
 }
 
-void resumeFromAlarm(const char* reason) {
+// by_user = I'M OK on the watch (screen or BOOT): the laptop's voice check-in must stop too (user_ok_cancel).
+void resumeFromAlarm(const char* reason, bool by_user) {
   Out.printf("# Check-in resolved (%s): resuming monitoring.\n", reason);
+  if (by_user) {
+    user_ok_cancel  = true;                            // stays until the laptop sends 'r' (or the next fall)
+    ok_banner_until = millis() + 4000;
+    Out.println("# I'M OK on the watch: the voice check-in stops (no alert)");
+  }
   sendEventToApp("still", pend_score, "ok");
   alarm_active = false;
   help_sent    = false;
@@ -1230,8 +1466,9 @@ void resumeFromAlarm(const char* reason) {
   since_result = 0;
   act_n        = 0;                                     // the 30 s window broke while sampling was paused
   last_har     = -1;
-  drawMonitoringScreen(0, 1.0f, true);
-  drawActivityLevel(shown_label);
+  cur_har      = -1;
+  drawHome();
+  if (by_user) { playToneI2S(660.0f, 90); playToneI2S(880.0f, 130); }   // soft "OK" chime
   next_time    = micros() + PERIOD_US;
   Out.println("Resumed: monitoring again (first result after 2.56 s).");
 }
@@ -1328,8 +1565,8 @@ bool captureStill(float mean[3], uint32_t timeout_ms) {
 void restartWindows() {                                // after any pause in sampling
   ring_filled = 0; seq = 0; since_result = 0; act_n = 0; pending = false;
   last_har = -1;
-  drawMonitoringScreen(0, 1.0f, true);
-  drawActivityLevel(shown_label);
+  cur_har = -1;
+  drawHome();
   next_time = micros() + PERIOD_US;
 }
 
@@ -1428,7 +1665,7 @@ void setup() {
 
 #if HAS_ARDUINO_GFX
   if (gfx->begin()) {
-    drawMonitoringScreen(0, 1.0f, true);
+    drawHome();
   }
 #else
   Out.println("# note: install 'GFX Library for Arduino' in Library Manager to enable the 2.06\" AMOLED screen UI");
@@ -1457,6 +1694,16 @@ void setup() {
   server.begin();
   server.setNoDelay(true);
   Out.printf("# laptop link: TCP port %u (espwatch.local)\n", TCP_PORT);
+#if HAS_CLOUD
+  sgstream::begin();                    // CLOUD: network task on core 0; uses the Wi-Fi started above
+  Out.printf("# cloud: streaming to %s as %s (still/moving changes, falls, heartbeat every %lu s)\n",
+             STREAM_URL, STREAM_DEVICE_ID, (unsigned long)(STREAM_HEARTBEAT_MS / 1000));
+#elif CLOUD_STREAM
+  Out.println("# cloud: OFF (no stream_config.h: copy stream_config.example.h and fill in the URL + device key)");
+#else
+  Out.println("# cloud: OFF (CLOUD_STREAM 0)");
+#endif
+  initClock();                          // time from the clock chip now, from Wi-Fi when it connects
 
   uint8_t who = readReg(REG_WHO_AM_I);
   if (who != VAL_WHO_AM_I) {
@@ -1508,7 +1755,7 @@ void setup() {
   if (!AXES_DONE)
     Out.println("# WARNING: the activity model's axes are placeholders (watch_setup.h). Fall and still/moving run;"
                 " the 30 s activity levels are NOT trustworthy until Stage 7 (still-moving-DL) is done for this watch.");
-  drawActivityLevel(-1);
+  drawHome();                           // calibration and models are loaded: draw everything fresh
 
   printHeader();
   next_time   = micros() + PERIOD_US;
@@ -1539,7 +1786,11 @@ void loop() {
       else if (c == 'L') { handleListen(*src); next_time = micros() + PERIOD_US; }
       else if (c == 'b') { Out.println("# speaker test: playing the alert tone"); playFallAlertTone(); next_time = micros() + PERIOD_US; }
       else if (c == 'm') { testMicLevel(); next_time = micros() + PERIOD_US; }
-      else if ((c == 'r' || c == 'R') && alarm_active) resumeFromAlarm("laptop 'r'");
+      else if (c == 'r' || c == 'R') {                 // the laptop's check-in is over
+        user_ok_cancel = false;
+        if (alarm_active) resumeFromAlarm("laptop 'r'", false);
+      }
+      else if (c == 'Q') src->write(user_ok_cancel ? REPLY_CANCELLED : REPLY_STILL_ON);   // "did they tap I'M OK?"
       else if (c == '+' || c == '=') { changeVolume(+5); playToneI2S(880.0f, 150); next_time = micros() + PERIOD_US; }
       else if (c == '-' || c == '_') { changeVolume(-5); playToneI2S(880.0f, 150); next_time = micros() + PERIOD_US; }
       else if (c == 'i') scanI2C();
@@ -1551,6 +1802,14 @@ void loop() {
       }
     }
   }
+
+  // I'M OK was tapped inside a play / record request: its reply has gone, now end the alert
+  if (ok_tap_in_audio) {
+    ok_tap_in_audio = false;
+    if (alarm_active) { resumeFromAlarm("I'M OK during the voice check-in", true); return; }
+  }
+
+  if (ntp_synced) { ntp_synced = false; systemToRtc(); }   // fresh Wi-Fi time: keep it in the clock chip
 
   reportActivity();                                // a 30 s activity result from core 0, if there is a new one
 
@@ -1578,7 +1837,7 @@ void loop() {
     if (digitalRead(BTN_BOOT_PIN) == LOW) {
       delay(50);
       while (digitalRead(BTN_BOOT_PIN) == LOW) delay(10);
-      resumeFromAlarm("watch BOOT button");
+      resumeFromAlarm("watch BOOT button", true);
       return;
     }
 
@@ -1586,7 +1845,7 @@ void loop() {
     uint16_t tx = 0, ty = 0;
     if (readTouch(tx, ty)) {
       if (ty < (LCD_HEIGHT / 2)) {
-        resumeFromAlarm("touchscreen: i'm ok");
+        resumeFromAlarm("touchscreen: i'm ok", true);
         delay(300);
         return;
       } else if (!help_sent) {
@@ -1674,5 +1933,12 @@ void loop() {
     Out.printf("# status: sent=%lu dropped=%lu read_errors=%lu falls=%lu max_model_us=%lu activity_windows=%lu activity_skipped=%lu activity_max_ms=%.1f batt=%d%%\n",
                   sent, dropped, read_errors, falls, max_model_us, act_windows, act_skipped, act_max_us / 1000.0f,
                   readBatteryPercent());
+#if HAS_CLOUD
+    Out.printf("# cloud: posted=%lu failed=%lu dropped=%lu waiting=%u wifi=%s\n",
+               (unsigned long)sgstream::sent_ok, (unsigned long)sgstream::send_fail,
+               (unsigned long)sgstream::dropped, (unsigned)uxQueueMessagesWaiting(sgstream::q),
+               WiFi.status() == WL_CONNECTED ? "up" : "down");
+#endif
   }
+  homeTick();                                      // right after a sample: the most time before the next one
 }
