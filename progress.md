@@ -32,7 +32,7 @@ Last full review: **2026-11-17** (last change: 2026-12-05)
 | 16 | Data folders | n/a | Empty in git (data is git-ignored) | `data/` |
 | 17 | Documentation | Obj 2 | Done | `context.md`, `docs/`, READMEs, `progress.md` |
 | 18 | Live streaming: watch → Cloud Run → Firestore | Obj 2 | **Live on Google Cloud** (project `silverguard-3cde2`), tested end-to-end from a PC; **ported into the Waveshare watch firmware 2026-12-04 (0.9), not yet run on it** | `streaming/`, `firmware/Esp32Watch_NewModel/` |
-| 21 | Watch firmware with the new models (Waveshare watch) | Obj 2 | **On the watch: 0.8** (checked 2026-12-04: self-test all PASS, Wi-Fi OK, mic works). **0.9 (cloud streaming) built, not yet flashed**: the upload failed because the watch was unplugged | `firmware/Esp32Watch_NewModel/` |
+| 21 | Watch firmware with the new models (Waveshare watch) | Obj 2 | **0.9 on the watch (2026-12-05): streams to Cloud Run → Firestore, confirmed** (200s in the ingest log, `devices/watch-01` live). Self-test all PASS, Wi-Fi OK, mic works | `firmware/Esp32Watch_NewModel/` |
 | 19 | Activity model v2: Capture-24 forest / CNN / XGBoost + HMM, cross-validation, GOTOV + HAR70+ tests, axis alignment, C export | Obj 2 | **Done on datasets; exported to C; not yet on the watch** | `notebooks/still-moving-DL/` |
 | 20 | Fall detector v2: the watch's fall pipeline re-tested by person (Whats-Next 4a), then better models | Obj 2 | **Started 2026-11-27**: Stage 1 done (leave-one-person-out: 91.6% recall, 102 false alarms/h); Stage 2 done (accel only: +5% false alarms, same recall); Stage 3 done (whole pipeline: 88.7% falls, 38.7 false alarms/h; accel only without stage 4 as good); Stages 4–5: XGBoost, CNN, SVM don't beat the forest | `notebooks/falling-DL/` |
 
@@ -386,6 +386,11 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 ---
 
 ## Part C. Change log (newest first)
+
+### 2026-12-05: 0.9 flashed, watch streaming to the cloud confirmed
+- User flashed 0.9. Watch log: `# cloud: posted=3 → 5, failed=1, waiting=0, wifi=up` over ~75 s (the one failure was most likely the first connection after boot, then retried). Ingest log: `/ingest` 200, 0.04–0.08 s. Firestore `devices/watch-01`: `last_seen` 6 s before the check, state `still`, new `boot_id` `cafc2543` (the 25 Nov C3 record replaced).
+- Battery was 4–5%; the new boot id with seq 0 suggests a reboot (low battery or the replug). Recheck once charged.
+- Still to do: rotate the device key (`deploy.ps1 -NewKey`), send the 30 s activity levels (needs a team-agreed server change).
 
 ### 2026-12-05: Why the dashboard showed no live watch data; 0.9 built
 - **Found:** the dashboard wasn't showing the watch because **the watch was still running 0.8**, which has no cloud code, so nothing was ever sent. Its USB log (2026-12-04): `# firmware: Esp32Watch NewModel 0.8`, no `# cloud:` line; Wi-Fi `Syafiq` connected (172.20.10.13), self-test all PASS, `dropped` 0–1. Likely cause: the Arduino IDE had the sketch open from before the 0.9 edits and uploaded its old copy. **Close the sketch's tab in the IDE (or reopen it) before uploading**, so the IDE doesn't upload or auto-save the old version.
