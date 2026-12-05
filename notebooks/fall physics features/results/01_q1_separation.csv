@@ -1,0 +1,14 @@
+feature,sensor,AUC (FallAllD),falls are (FallAllD),removed at 95% falls kept (FallAllD),AUC (WEDA),falls are (WEDA),removed at 95% falls kept (WEDA)
+dip_min_g,accel,0.594,lower,12%,0.518,lower,9%
+dip_time_s,accel,0.583,higher,0%,0.522,lower,13%
+weightless_dv,accel,0.608,higher,14%,0.506,lower,21%
+v_down_fixed,accel,0.555,higher,15%,0.609,higher,20%
+drop_fixed_m,accel,0.612,higher,8%,0.572,higher,15%
+v_down_gyro,gyro,0.77,higher,55%,0.679,higher,25%
+drop_gyro_m,gyro,0.775,higher,37%,0.624,higher,28%
+impact_dv,accel,0.742,higher,32%,0.828,higher,35%
+still_std_g,accel,0.742,lower,33%,0.791,lower,46%
+moving_frac,accel,0.699,lower,42%,0.818,lower,50%
+gyro_after_dps,gyro,0.755,lower,31%,0.851,lower,49%
+before_std_g,accel,0.547,higher,27%,0.752,lower,44%
+turn,accel,0.596,lower,23%,0.763,higher,26%

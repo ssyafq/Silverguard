@@ -1,0 +1,3 @@
+pipeline,"1. >=25% fewer false alarms, sure",2. falls drop <=1 point,3. >=10% fewer on each dataset,PASSES
+P1 accel physics,False,True,False,False
+P2 accel + gyro physics (primary),True,False,True,False

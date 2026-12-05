@@ -387,6 +387,22 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-06: Fall physics features, part 3: confirmatory test on the 7 test people
+- `notebooks/fall physics features/03_confirmatory_test.ipynb`: **new**. Pipeline, threshold (keep 99.5%) and pass rule fixed before the run; models trained on the 31 training people only (GPU). **P2 (accel + gyro physics) fails:** false alarms 37.7 → 23.5 /h (−38%, 95% range −52% to −21%) but falls caught 154 → 150 of 183 (−2.2 points; ≤1 allowed). P1 (accel only, secondary): −22% false alarms, −0.5 points. The test people are now used. No physics stage goes on the watch yet; next decider is our own recordings.
+- `notebooks/fall physics features/README.md`: part 3 results; `results/03_*.csv`: **new**.
+
+### 2026-12-06: Fall physics features, part 2: as a confirmation model in the pipeline
+- `notebooks/fall physics features/02_physics_in_pipeline.ipynb`: **new**. XGBoost confirmation model (GPU) on the physics features, 4-fold CV by person, threshold keeps 99% of falls reaching it, pass rule set before the run. After stage 3: **P1 accel physics −33% false alarms (43.5 → 29.1 /h), P2 with gyro −40% (→ 26.3 /h)**, on both datasets, but falls caught −1.2 / −1.01 points, so **both fail the ≤1-point rule (P2 by one fall)**. Instead of stage 3 (P3/P4): 29–30 of 31 quiet falls won back (+3.6–3.9 points) but +12–19% false alarms. `moving_frac` carries most of each decision. Next: stricter keep level fixed in advance, one run on the 7 test people.
+- `notebooks/fall physics features/README.md`: part 2 results; `results/02_*.csv`: **new**.
+- Artifact "SilverGuard Fall Stages" (claude.ai, private): flowchart of the watch's three stages.
+
+### 2026-12-06: Fall physics features, part 1 (look, no training on them)
+- `notebooks/fall physics features/00_three_stages_explained.ipynb`: **new**. Plots the watch's three stages on four real candidates (fall caught, quiet fall lost at stage 3, daily activity stopped at stage 3, older person clapping that gets through), and a stage-by-stage chart of falls caught and false alarms per hour (spike alone 93.9% / 125 per h → + model 94.3% / 67 → + wrist turned 89.9% / 44). Nothing trained.
+- `notebooks/fall physics features/`: **new** folder. `physics_features.py`: 12 axis-free features per candidate (descent: dip, weightless speed, downward speed and drop height with "up" fixed or gyro-tracked; impact: momentum change; after: stillness; before: activity). `README.md`, `.gitignore`.
+- `notebooks/fall physics features/01_physics_features_eda.ipynb`: **new**. The gyro tracks "up" through a fall (error 18–27° vs 69–80° untracked; gyro sign FallAllD −1, WEDA +1). WEDA falls from walking reach 3.2 m/s and 0.8 m (physics predicted 3–4 m/s). Against the false alarms that get through all three stages: stillness after, momentum change at impact and gyro-tracked downward speed each reach AUC 0.7–0.85; the accel-only descent features are weak; `before_std_g` dropped (flips between datasets). Quiet falls lost to stage 3: 8/31 at best.
+- `notebooks/testing for gyro/gyro_common.py`: added `require_gpu()` and `cv_events()` (the CV candidate events, shared).
+- `notebooks/fall physics features/results/`: candidate features and separation table.
+
 ### 2026-12-06: Gyro study, part 3 and conclusion: stay accelerometer-only
 - `notebooks/testing for gyro/gyro_common.py`: added the GPU training helpers (`fit_xgb`, `train_for_fold`) and a stages 1–3 watch simulator that also passes gyro windows to the model (`candidates`, `stage3_pass`, `event_counts`; same rules as `falling-DL/pipeline.py`).
 - `notebooks/testing for gyro/03_full_pipeline.ipynb`: **new**. Accel vs accel + gyro through stages 1–3, counted as events. After stage 3, accel + gyro has **~10% fewer false alarms** (−4.3 /h, 95% range −6.3 to −2.2) with no falls lost, but clearly only on FallAllD (−14%), not on WEDA-FALL (ranges cross 0). Gyro and stage 3 remove mostly different false alarms (38% overlap). The gyro can't rescue the 31 falls stage 3 loses (they rotate less than the false alarms).

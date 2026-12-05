@@ -1,0 +1,6 @@
+,FallAllD,FallAllD,WEDA young,WEDA young,WEDA older,all,all
+,falls caught,false alarms/h,falls caught,false alarms/h,false alarms/h,falls caught,false alarms/h
+pipeline,,,,,,,
+P0 stages 1-3,83/108 (76.9%),27.0,71/75 (94.7%),104.2,0.0,154/183 (84.2%),37.7
+P1 accel physics,83/108 (76.9%),24.4,70/75 (93.3%),63.1,0.0,153/183 (83.6%),29.3
+P2 accel + gyro physics (primary),81/108 (75.0%),18.7,69/75 (92.0%),54.8,0.0,150/183 (82.0%),23.5

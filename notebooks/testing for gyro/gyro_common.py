@@ -182,6 +182,49 @@ def event_counts(ev, alarm, rec):
     return pd.DataFrame(out)
 
 
+def require_gpu():
+    """Stop unless XGBoost trains on the GPU (no CPU training: the laptop overheated)."""
+    import xgboost as xgb
+    probe = xgb.XGBClassifier(device='cuda', tree_method='hist', n_estimators=2).fit(
+        np.random.rand(200, 3), np.arange(200) % 2)
+    assert 'cuda' in probe.get_booster().save_config(), 'XGBoost is not on the GPU: stopping (no CPU training)'
+
+
+def cv_events(cols=None):
+    """The watch pipeline (stages 1-2, CV by person) on every TRAINING recording, as in 03.
+
+    -> rec (training recordings), ACC, GYR, EV (candidates with rec, stage3, label).
+    label: 'fall' = candidate at a fall's impact (within MATCH_S), 'adl' = in a daily-activity recording,
+           'fall rec, not impact' = elsewhere in a fall recording (left out of most analyses).
+    """
+    cols = ACCEL if cols is None else cols
+    rec_all, A_all, G_all = load_merged()
+    keep = (rec_all.split == 'train').to_numpy()
+    rec = rec_all[keep].reset_index(drop=True)
+    ACC = [a for a, k in zip(A_all, keep) if k]
+    GYR = [g for g, k in zip(G_all, keep) if k]
+    win, F = make_windows(rec, ACC, GYR)
+    y, fold = win.y.to_numpy(), win.fold.to_numpy()
+    use = win.am_max.to_numpy() > TRIGGER_G
+    X = F[cols].to_numpy()
+    models = {k: train_for_fold(X, y, fold, use, k) for k in (1, 2, 3, 4)}
+    evs = []
+    for r in range(len(rec)):
+        m, thr = models[int(rec.fold.iat[r])]
+        ev = candidates(ACC[r], GYR[r], m, thr, cols)
+        if len(ev):
+            evs.append(ev.assign(rec=r))
+    EV = pd.concat(evs, ignore_index=True)
+    EV['stage3'] = stage3_pass(EV)
+    is_fall, imp = rec.is_fall.to_numpy(), rec.impact.to_numpy()
+    at_imp = is_fall[EV.rec] & (np.abs(EV.impact.to_numpy() - imp[EV.rec]) <= MATCH_S * FS)
+    EV['label'] = np.where(at_imp, 'fall', np.where(is_fall[EV.rec], 'fall rec, not impact', 'adl'))
+    EV['dataset'] = rec.dataset.to_numpy()[EV.rec]
+    EV['subset'] = np.where(EV.dataset == 'FallAllD', 'FallAllD', 'WEDA ' + rec.group.to_numpy()[EV.rec])
+    EV['person'] = rec.person.to_numpy()[EV.rec]
+    return rec, ACC, GYR, EV
+
+
 def strictest_threshold(scores, y, need):
     """Highest threshold that still flags at least `need` of the fall windows (y == 1)."""
     fall = np.sort(scores[y == 1])[::-1]

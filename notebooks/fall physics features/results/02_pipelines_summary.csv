@@ -1,0 +1,8 @@
+,FallAllD,FallAllD,WEDA young,WEDA young,WEDA older,all,all
+,falls caught,false alarms/h,falls caught,false alarms/h,false alarms/h,falls caught,false alarms/h
+pipeline,,,,,,,
+P0 today (stage 3),370/415 (89.2%),33.6,250/275 (90.9%),99.6,73.9,620/690 (89.9%),43.5
+P1 stage 3 + accel physics,364/415 (87.7%),23.6,248/275 (90.2%),64.0,31.7,612/690 (88.7%),29.1
+P2 stage 3 + accel/gyro physics,365/415 (88.0%),20.4,248/275 (90.2%),66.9,18.5,613/690 (88.8%),26.3
+"P3 accel physics + turn, no stage 3",391/415 (94.2%),40.0,254/275 (92.4%),116.7,95.0,645/690 (93.5%),51.8
+"P4 accel/gyro physics + turn, no stage 3",393/415 (94.7%),39.7,254/275 (92.4%),104.6,58.1,647/690 (93.8%),48.7

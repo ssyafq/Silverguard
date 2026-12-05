@@ -1,0 +1,7 @@
+pipeline,data,false alarms vs P0,falls caught vs P0 (points)
+P1 accel physics,all,-22% (-32% to -16%),-0.5 (-1.6 to +0.0)
+P1 accel physics,FallAllD,-10% (-10% to -9%),+0.0 (+0.0 to +0.0)
+P1 accel physics,WEDA,-39% (-62% to -25%),-1.3 (-4.0 to +0.0)
+P2 accel + gyro physics (primary),all,-38% (-52% to -21%),-2.2 (-4.3 to -1.1)
+P2 accel + gyro physics (primary),FallAllD,-31% (-47% to -9%),-1.9 (-1.9 to -1.8)
+P2 accel + gyro physics (primary),WEDA,-47% (-69% to -31%),-2.7 (-8.0 to +0.0)
