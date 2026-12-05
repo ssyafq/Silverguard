@@ -1,0 +1,7 @@
+,FallAllD,FallAllD,WEDA young,WEDA young,WEDA older,all,all
+,falls caught,false alarms/h,falls caught,false alarms/h,false alarms/h,falls caught,false alarms/h
+pipeline,,,,,,,
+"accel, stages 1-2",396/415 (95.4%),53.3,255/275 (92.7%),142.3,121.4,651/690 (94.3%),67.1
+"accel + gyro, stages 1-2",397/415 (95.7%),43.4,260/275 (94.5%),135.9,124.0,657/690 (95.2%),58.1
+"accel, stages 1-3",370/415 (89.2%),33.6,250/275 (90.9%),99.6,73.9,620/690 (89.9%),43.5
+"accel + gyro, stages 1-3",373/415 (89.9%),28.9,254/275 (92.4%),97.5,71.3,627/690 (90.9%),39.2

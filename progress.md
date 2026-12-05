@@ -387,6 +387,24 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-06: Gyro study, part 3 and conclusion: stay accelerometer-only
+- `notebooks/testing for gyro/gyro_common.py`: added the GPU training helpers (`fit_xgb`, `train_for_fold`) and a stages 1–3 watch simulator that also passes gyro windows to the model (`candidates`, `stage3_pass`, `event_counts`; same rules as `falling-DL/pipeline.py`).
+- `notebooks/testing for gyro/03_full_pipeline.ipynb`: **new**. Accel vs accel + gyro through stages 1–3, counted as events. After stage 3, accel + gyro has **~10% fewer false alarms** (−4.3 /h, 95% range −6.3 to −2.2) with no falls lost, but clearly only on FallAllD (−14%), not on WEDA-FALL (ranges cross 0). Gyro and stage 3 remove mostly different false alarms (38% overlap). The gyro can't rescue the 31 falls stage 3 loses (they rotate less than the false alarms).
+- `notebooks/testing for gyro/README.md`: **new**, the study's conclusion: keep the watch accel-only; re-test accel + gyro on own recordings.
+- `notebooks/testing for gyro/results/03_*.csv`: **new**.
+- `context.md`: §5 gyro conclusion added; session log line for 2026-12-06.
+
+### 2026-12-05: Gyro study, part 2: gyro only vs accel only vs both
+- `notebooks/testing for gyro/gyro_common.py`: **new**. Loads the merged data, cuts 2.5 s windows, makes 8 accel + 8 gyro magnitude features (adds `gm_energy`, `gm_tail_std`), threshold helper.
+- `notebooks/testing for gyro/02_gyro_vs_accel.ipynb`: **new**. XGBoost on the GPU (stage 4 settings), 4-fold CV by person on the 31 training people, the watch's 90%-recall threshold rule from inner CV. **Gyro only is worse:** about the same falls caught, but 2.7× the false alarms alone and 1.3× after the 2.5 g spike. **Accel + gyro vs accel only:** about 20% fewer false alarms after the spike (−23 /h per window, 95% range −32 to −16) with no falls lost. Test people not used. Next: check whether the gain survives stage 3 (wrist turned).
+- `notebooks/testing for gyro/results/02_*.csv`: **new**, summary, paired differences and per-person counts.
+
+### 2026-12-05: Gyro study, part 1: FallAllD + WEDA-FALL matched, merged and split by person
+- `notebooks/testing for gyro/`: **new** folder for testing whether the gyro (and later physics features) helps the fall model.
+- `notebooks/testing for gyro/01_match_merge_split.ipynb`: **new**. Both datasets at 50 Hz (FallAllD 238 Hz → 50 Hz; WEDA-FALL bursty rows → even grid), units checked (still wrist 1.0 g, still gyro ≈ 0), accel clipped to ±4 g in both (WEDA's range), same 44 feature columns. Found the **axes don't match** (gravity mostly on x in FallAllD, z in WEDA), so only axis-free features are used from here. Merged: 3,484 recordings, 38 people, 873 falls, 13.3 h of daily activity. Split by person: 7 test people put aside, 31 in 4 folds. Nothing trained.
+- `notebooks/testing for gyro/person_split.csv`: **new**, the fixed person → fold table.
+- `notebooks/testing for gyro/.gitignore`: **new**, keeps the `processed/` cache out of git.
+
 ### 2026-12-05: 0.9 flashed, watch streaming to the cloud confirmed
 - User flashed 0.9. Watch log: `# cloud: posted=3 → 5, failed=1, waiting=0, wifi=up` over ~75 s (the one failure was most likely the first connection after boot, then retried). Ingest log: `/ingest` 200, 0.04–0.08 s. Firestore `devices/watch-01`: `last_seen` 6 s before the check, state `still`, new `boot_id` `cafc2543` (the 25 Nov C3 record replaced).
 - Battery was 4–5%; the new boot id with seq 0 suggests a reboot (low battery or the replug). Recheck once charged.

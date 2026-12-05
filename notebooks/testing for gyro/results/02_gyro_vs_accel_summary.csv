@@ -1,0 +1,25 @@
+view,features,subset,recall,falls caught,false alarms/h
+A,accel only,FallAllD,92.3%,400/415,98.1
+A,accel only,WEDA young,92.4%,262/275,275.8
+A,accel only,WEDA older,,,239.3
+A,accel only,all,92.3%,662/690,124.1
+A,gyro only,FallAllD,91.5%,400/415,227.3
+A,gyro only,WEDA young,96.6%,273/275,1043.7
+A,gyro only,WEDA older,,,638.1
+A,gyro only,all,93.5%,673/690,339.1
+A,accel + gyro,FallAllD,92.7%,402/415,79.2
+A,accel + gyro,WEDA young,93.3%,269/275,242.0
+A,accel + gyro,WEDA older,,,185.0
+A,accel + gyro,all,92.9%,671/690,102.2
+B,accel only,FallAllD,91.8%,396/415,93.9
+B,accel only,WEDA young,91.7%,261/275,253.5
+B,accel only,WEDA older,,,229.7
+B,accel only,all,91.8%,657/690,117.5
+B,gyro only,FallAllD,90.0%,398/415,120.2
+B,gyro only,WEDA young,95.1%,270/275,364.7
+B,gyro only,WEDA older,,,331.8
+B,gyro only,all,92.0%,668/690,156.5
+B,accel + gyro,FallAllD,92.3%,398/415,72.2
+B,accel + gyro,WEDA young,93.1%,268/275,220.6
+B,accel + gyro,WEDA older,,,197.8
+B,accel + gyro,all,92.6%,666/690,94.1

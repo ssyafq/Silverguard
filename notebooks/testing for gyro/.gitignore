@@ -1,0 +1,4 @@
+# cached data made by the notebooks, never pushed
+processed/
+__pycache__/
+.ipynb_checkpoints/
