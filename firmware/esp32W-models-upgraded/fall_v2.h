@@ -9,9 +9,9 @@
 //               v_down_gyro, drop_gyro_m       downward speed and drop in the 1 s before, with "up" tracked by the gyro
 //               gyro_after_dps                 rotation speed 1.5-3.0 s after            (gyro)
 //
-// Python twin: notebooks/fall physics features/physics_features.py and gyro_common.candidates().
+// Python twin: notebooks/fall/fall physics features/physics_features.py and gyro_common.candidates().
 // Models and test vectors: fall_v2_model.h, fall_v2_test_vectors.h, written by
-// notebooks/fall physics features/export_upgraded_models.py. Tested on the laptop by that script (zig cc).
+// notebooks/fall/fall physics features/export_upgraded_models.py. Tested on the laptop by that script (zig cc).
 //
 // Inputs are in the model's axes (watch_setup.h to_model_frame), accel in g, gyro in deg/s with its bias removed.
 // A slice is FV2_LEN samples: FV2_PRE before the spike and FV2_POST from the spike on (the spike is sample FV2_PRE).

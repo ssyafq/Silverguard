@@ -5,10 +5,10 @@
 // touch "I'M OK" / "NEED HELP", BOOT button, 30 s countdown, TCP port 3333 to the laptop bridge). What changed:
 //   - fall model:  ACCELEROMETER ONLY. 2.5 g trigger -> 30-tree forest on 8 accel features -> wrist turned
 //                  > 20 deg. The "falling motion before the knock" stage is off by default (FALL_STAGE4).
-//                  Tested in notebooks/falling-DL (Stages 2-3): as many falls as the old gyro model, same or
-//                  fewer false alarms. Exported by notebooks/falling-DL/export_accel_fall_model.py.
+//                  Tested in notebooks/fall/falling-DL (Stages 2-3): as many falls as the old gyro model, same or
+//                  fewer false alarms. Exported by notebooks/fall/falling-DL/export_accel_fall_model.py.
 //   - activity model (new): XGBoost + live HMM on 30 s windows -> sleep / sedentary / light / moderate-vigorous
-//                  (notebooks/still-moving-DL, Stage 8). Runs on the other CPU core so the 50 Hz sampling never
+//                  (notebooks/adl/still-moving-DL, Stage 8). Runs on the other CPU core so the 50 Hz sampling never
 //                  waits for it. Needs watch_setup.h (calibration + axes) from this watch's recordings.
 //   - still / moving every 0.5 s: the old HAR forest, unchanged (the team hasn't decided yet which still/moving
 //                  answer the inactivity alert uses; Whats-Next.md section 2).

@@ -1,6 +1,6 @@
 // Window features, written to match the Python training code exactly:
-//   fall: notebooks/fall model/fad_utils.py  make_features()  (magnitude-only 14 features)
-//   HAR:  notebooks/Model based of UCI DataSet/features.py  mag_features()  (5 features)
+//   fall: notebooks/fall/fall model/fad_utils.py  make_features()  (magnitude-only 14 features)
+//   HAR:  notebooks/adl/Model based of UCI DataSet/features.py  mag_features()  (5 features)
 // std is the POPULATION std (divide by n), like numpy's .std().
 #pragma once
 #include <math.h>

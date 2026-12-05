@@ -13,7 +13,7 @@ ESP32-C3 + MPU-6050 at 50 Hz. The board:
 | `test_vectors.h` | real windows + Python's answers for the boot self-test (generated) |
 | `record.py` | records one labelled trial on the laptop |
 
-Generated files come from `notebooks/fall model/export_models_to_c.py`. Re-run it after retraining; never edit them by hand.
+Generated files come from `notebooks/fall/fall model/export_models_to_c.py`. Re-run it after retraining; never edit them by hand.
 
 ## Wiring
 
@@ -58,7 +58,7 @@ ALERT ALERT ALERT ALERT ALERT ALERT ALERT FALL DETECTEDDD!!!
 [    20.0 s]  Activity: Moving  | peak  4.80 g | fall check: score 0.83 (alarm at 0.27) -> possible fall, checking wrist position for 2.5 s...
              -> NOT a fall: wrist only turned 6 deg (needs > 20). Probably a hit / clap / tap.
 ```
-Evidence for the 20° setting: `notebooks/fall model/confirm_stage_eval.py`. On WEDA-FALL it cut "hit table" alarms from 54 to 28 recordings and older adults' false alarms from 49 to 26, while keeping 338 of 342 alarmed falls. It does **not** stop every false alarm: a hit with a big arm swing can still pass. A larger value means fewer false alarms but more missed falls. If the data stream breaks during the check, it alarms anyway (missing a fall is worse).
+Evidence for the 20° setting: `notebooks/fall/fall model/confirm_stage_eval.py`. On WEDA-FALL it cut "hit table" alarms from 54 to 28 recordings and older adults' false alarms from 49 to 26, while keeping 338 of 342 alarmed falls. It does **not** stop every false alarm: a hit with a big arm swing can still pass. A larger value means fewer false alarms but more missed falls. If the data stream breaks during the check, it alarms anyway (missing a fall is worse).
 
 **Stage 3b, the falling-motion check.** It also looks at the 1 s *before* the spike. In a real fall the wrist drops (|a| dips well below 1 g) and spins fast. Setting the device down on a table does neither. A candidate is rejected if |a| stayed above `NO_DIP_ABOVE_G` (0.85 g) **and** rotation stayed below `SLOW_TURN_BELOW_DPS` (150 dps):
 ```

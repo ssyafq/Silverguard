@@ -17,9 +17,9 @@ Last full review: **2026-11-17** (last change: 2026-12-06)
 | 1 | Watch firmware: logger + on-device models (v0.4) | Obj 2 | Done, works on the prototype | `firmware/silverguard_logger/` |
 | 2 | Watch firmware: early activity test sketches | Obj 2 | Done, superseded by block 1 | `firmware/tests/` |
 | 3 | Watch hardware: speaker + vibration motor sketch | Obj 1 (groupmate) | Experimental | `Melv-Codes/` |
-| 4 | Fall model: datasets, training, export to C | Obj 2 | Done (v0.4) | `notebooks/fall model/` |
-| 5 | Still/moving model: UCI-HAR, Capture-24, HAR70+ | Obj 2 | Done; simple threshold kept | `notebooks/Model based of UCI DataSet/` |
-| 6 | Still/moving model: stronger-feature experiments | Obj 2 | Done; failed the pre-set test | `notebooks/Developing stronger movement classifier/` |
+| 4 | Fall model: datasets, training, export to C | Obj 2 | Done (v0.4) | `notebooks/fall/fall model/` |
+| 5 | Still/moving model: UCI-HAR, Capture-24, HAR70+ | Obj 2 | Done; simple threshold kept | `notebooks/adl/Model based of UCI DataSet/` |
+| 6 | Still/moving model: stronger-feature experiments | Obj 2 | Done; failed the pre-set test | `notebooks/adl/Developing stronger movement classifier/` |
 | 7 | Voice check-in pipeline (ears, brain, mouth) | Obj 3 (built for testing) | Done on a laptop | `basestation/voice/` |
 | 8 | Watch ↔ laptop USB bridge (watch speaker + mic → Telegram) | Obj 2/3 | Done, main program; local test dashboard added 2026-12-02 | `basestation/voice/watch_bridge.py`, `basestation/bridge_dashboard/` |
 | 9 | Cloud sync (Firestore / Firebase) | Obj 2 | Supabase no longer used; the Supabase code here is legacy, to port to Firestore | `basestation/sync/` |
@@ -33,11 +33,11 @@ Last full review: **2026-11-17** (last change: 2026-12-06)
 | 17 | Documentation | Obj 2 | Done | `context.md`, `docs/`, READMEs, `progress.md` |
 | 18 | Live streaming: watch → Cloud Run → Firestore | Obj 2 | **Live on Google Cloud** (project `silverguard-3cde2`), tested end-to-end from a PC; **ported into the Waveshare watch firmware 2026-12-04 (0.9), not yet run on it** | `streaming/`, `firmware/Esp32Watch_NewModel/` |
 | 21 | Watch firmware with the new models (Waveshare watch) | Obj 2 | **0.9 on the watch (2026-12-05): streams to Cloud Run → Firestore, confirmed** (200s in the ingest log, `devices/watch-01` live). Self-test all PASS, Wi-Fi OK, mic works | `firmware/Esp32Watch_NewModel/` |
-| 19 | Activity model v2: Capture-24 forest / CNN / XGBoost + HMM, cross-validation, GOTOV + HAR70+ tests, axis alignment, C export | Obj 2 | **Done on datasets; exported to C; not yet on the watch** | `notebooks/still-moving-DL/` |
-| 20 | Fall detector v2: the watch's fall pipeline re-tested by person (Whats-Next 4a), then better models | Obj 2 | **Started 2026-11-27**: Stage 1 done (leave-one-person-out: 91.6% recall, 102 false alarms/h); Stage 2 done (accel only: +5% false alarms, same recall); Stage 3 done (whole pipeline: 88.7% falls, 38.7 false alarms/h; accel only without stage 4 as good); Stages 4–5: XGBoost, CNN, SVM don't beat the forest | `notebooks/falling-DL/` |
-| 22 | Gyro study: does the gyro help the fall model? | Obj 2 | **Done 2026-12-06.** Gyro alone worse (2.7× false alarms); accel + gyro ~10% fewer false alarms after stage 3, FallAllD only → **stay accel-only** | `notebooks/testing for gyro/` |
-| 23 | Fall physics features (descent, impact, stillness) | Obj 2 | **Done 2026-12-06.** Confirmation stage: −38% false alarms on the 7 test people but −2.2 points falls → **fails the pre-set rule, not on the watch**; test people used up | `notebooks/fall physics features/` |
-| 24 | Grid search of the stage 2 model (XGBoost, GPU) | Obj 2 | **Done 2026-12-06.** 96 settings; best −8% on windows, no gain in the pipeline → **no setting adopted** | `notebooks/fall gridsearch/` |
+| 19 | Activity model v2: Capture-24 forest / CNN / XGBoost + HMM, cross-validation, GOTOV + HAR70+ tests, axis alignment, C export | Obj 2 | **Done on datasets; exported to C; not yet on the watch** | `notebooks/adl/still-moving-DL/` |
+| 20 | Fall detector v2: the watch's fall pipeline re-tested by person (Whats-Next 4a), then better models | Obj 2 | **Started 2026-11-27**: Stage 1 done (leave-one-person-out: 91.6% recall, 102 false alarms/h); Stage 2 done (accel only: +5% false alarms, same recall); Stage 3 done (whole pipeline: 88.7% falls, 38.7 false alarms/h; accel only without stage 4 as good); Stages 4–5: XGBoost, CNN, SVM don't beat the forest | `notebooks/fall/falling-DL/` |
+| 22 | Gyro study: does the gyro help the fall model? | Obj 2 | **Done 2026-12-06.** Gyro alone worse (2.7× false alarms); accel + gyro ~10% fewer false alarms after stage 3, FallAllD only → **stay accel-only** | `notebooks/fall/testing for gyro/` |
+| 23 | Fall physics features (descent, impact, stillness) | Obj 2 | **Done 2026-12-06.** Confirmation stage: −38% false alarms on the 7 test people but −2.2 points falls → **fails the pre-set rule, not on the watch**; test people used up | `notebooks/fall/fall physics features/` |
+| 24 | Grid search of the stage 2 model (XGBoost, GPU) | Obj 2 | **Done 2026-12-06.** 96 settings; best −8% on windows, no gain in the pipeline → **no setting adopted** | `notebooks/fall/fall gridsearch/` |
 | 25 | Watch firmware with the upgraded fall pipeline (shadow mode) | Obj 2 | **Built 2026-12-06, not yet flashed.** V2 (P4 + score) runs beside today's pipeline and prints its verdict; today's still raises alarms. Gyro sign measured at calibration | `firmware/esp32W-models-upgraded/` |
 
 ---
@@ -109,7 +109,7 @@ Last full review: **2026-11-17** (last change: 2026-12-06)
 ---
 
 ### Block 4. Fall model: datasets, training, export to C
-**Folder:** `notebooks/fall model/`
+**Folder:** `notebooks/fall/fall model/`
 
 | File | What it does |
 |---|---|
@@ -133,12 +133,12 @@ Last full review: **2026-11-17** (last change: 2026-12-06)
 | Random forest | 97% | ~30 | 73/73 |
 | Random forest, 30 trees (on watch) | 94% | ~86 | 73/73 |
 
-**Summary notebook:** `notebooks/update_since_wed_4nov.ipynb`, a no-code write-up of the fall work since 4 Nov (datasets → model → WEDA test → prototype tuning).
+**Summary notebook:** `notebooks/fall/update_since_wed_4nov.ipynb`, a no-code write-up of the fall work since 4 Nov (datasets → model → WEDA test → prototype tuning).
 
 ---
 
 ### Block 5. Still/moving model: UCI-HAR, Capture-24, HAR70+
-**Folder:** `notebooks/Model based of UCI DataSet/`
+**Folder:** `notebooks/adl/Model based of UCI DataSet/`
 
 | File | What it does |
 |---|---|
@@ -154,12 +154,12 @@ Last full review: **2026-11-17** (last change: 2026-12-06)
 
 **Result:** on the wrist (Capture-24), the UCI model, the Capture-24 model and the one-rule baseline all score about **0.74 balanced accuracy**, a tie. Decision: the simple `mag_std` threshold for now.
 
-**Update 2026-11-26:** superseded by Block 19. With 30 s windows, 16 features, XGBoost and an HMM, the new model beats this one in daily life (still vs moving kappa 0.739 vs 0.626 on 30 held-out Capture-24 people, run through the firmware's own `har_model.h`). The old model stays better when standing should count as still (see `notebooks/still-moving-DL/OLD_VS_NEW_MODEL.md`).
+**Update 2026-11-26:** superseded by Block 19. With 30 s windows, 16 features, XGBoost and an HMM, the new model beats this one in daily life (still vs moving kappa 0.739 vs 0.626 on 30 held-out Capture-24 people, run through the firmware's own `har_model.h`). The old model stays better when standing should count as still (see `notebooks/adl/still-moving-DL/OLD_VS_NEW_MODEL.md`).
 
 ---
 
 ### Block 6. Still/moving model: stronger-feature experiments
-**Folder:** `notebooks/Developing stronger movement classifier/`
+**Folder:** `notebooks/adl/Developing stronger movement classifier/`
 
 | File | What it does |
 |---|---|
@@ -325,7 +325,7 @@ To do: confusion matrix, fall recall and false alarms/h on our own recordings; f
 ---
 
 ### Block 19. Activity model v2 (still / moving and 4 activity levels)
-**Folder:** `notebooks/still-moving-DL/` (first committed as `notebooks/DEEPDEEPDEEP_learning/`) · **Status:** done on datasets, exported to C, not yet on the watch
+**Folder:** `notebooks/adl/still-moving-DL/` (first committed as `notebooks/DEEPDEEPDEEP_learning/`) · **Status:** done on datasets, exported to C, not yet on the watch
 
 Built to the spec "small 1D CNN vs random forest on Capture-24, fairly compared", then extended. Every notebook has a beginner's "How this works" section, and the later ones check their own written conclusions against the numbers.
 
@@ -354,9 +354,9 @@ Built to the spec "small 1D CNN vs random forest on Capture-24, fairly compared"
 ---
 
 ### Block 20. Fall detector v2 (Whats-Next.md section 4)
-**Folder:** `notebooks/falling-DL/` · **Status:** started 2026-11-27, Stages 1 to 5 done
+**Folder:** `notebooks/fall/falling-DL/` · **Status:** started 2026-11-27, Stages 1 to 5 done
 
-It tests the fall pipeline the way Block 19 tested the activity model: by person, with 95% ranges from resampling people. The current watch pipeline is **imported** from `notebooks/fall model/` (`fad_utils.py`, `export_models_to_c.py`), not copied.
+It tests the fall pipeline the way Block 19 tested the activity model: by person, with 95% ranges from resampling people. The current watch pipeline is **imported** from `notebooks/fall/fall model/` (`fad_utils.py`, `export_models_to_c.py`), not copied.
 
 | File | What it does |
 |---|---|
@@ -390,7 +390,7 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 ---
 
 ### Block 22. Gyro study (does the gyro help the fall model?)
-**Folder:** `notebooks/testing for gyro/` · **Status:** done 2026-12-06 · README in the folder
+**Folder:** `notebooks/fall/testing for gyro/` · **Status:** done 2026-12-06 · README in the folder
 
 | File | What it does |
 |---|---|
@@ -403,7 +403,7 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 **Result:** gyro alone is worse than accel (2.7× the false alarms; 1.3× after the spike). Accel + gyro: about 10% fewer false alarms after stage 3 with no falls lost, but clear only on FallAllD. **Decision: stay accel-only.**
 
 ### Block 23. Fall physics features
-**Folder:** `notebooks/fall physics features/` · **Status:** done 2026-12-06 · README in the folder
+**Folder:** `notebooks/fall/fall physics features/` · **Status:** done 2026-12-06 · README in the folder
 
 | File | What it does |
 |---|---|
@@ -418,7 +418,7 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 **Result:** P2 (stillness, impact momentum, gyro-tracked descent) cuts false alarms by ~40% in CV and 38% on the test people, but loses 2.2 points of falls on the test people → **fails the ≤1-point rule; not put on the watch.** The test people are now used up. Also: the artifact "SilverGuard Fall Stages" (claude.ai, private) draws the three stages as a flowchart.
 
 ### Block 24. Grid search of the stage 2 model
-**Folder:** `notebooks/fall gridsearch/` · **Status:** done 2026-12-06 · README in the folder
+**Folder:** `notebooks/fall/fall gridsearch/` · **Status:** done 2026-12-06 · README in the folder
 
 `01_xgb_gridsearch.ipynb`: 96 XGBoost settings on the GPU (5 min), CV by person on the 31 training people; top 5 through stages 1–3. **Best 102 → 94 window false alarms/h, but 43.5 → 43.0 /h in the pipeline (range includes 0) → no setting adopted.** The limit is the information in the 8 accel features, not the model's settings.
 
@@ -426,56 +426,62 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-06: notebooks/ split into fall/ and adl/
+- Moved (folder names unchanged): `notebooks/fall/` = `fall model`, `falling-DL`, `testing for gyro`, `fall physics features`, `fall gridsearch`, `update_since_wed_4nov.ipynb`; `notebooks/adl/` = `Model based of UCI DataSet`, `Developing stronger movement classifier`, `still-moving-DL` (with its git-ignored `.venv-tf`, checked working after the move).
+- Paths fixed for the extra level: `../../data` → `../../../data` and `../../firmware` → `../../../firmware` in code and notebooks; `HERE.parents[1]` → `[2]` (`eda_features.py`, `feature_sets.py`), `test_watch_recording.py`; fall → ADL links (`export_models_to_c.py`'s HAR forest, the `.venv-tf` mentions). Every `notebooks/<folder>` mention in `context.md`, `progress.md`, `firmware/`, `streaming/`, `tests/` updated (line endings kept). `Melv-Codes/` and `espwatch/` (groupmates' folders, comments only) left as they were.
+- Checked from the new places: FallAllD, WEDA-FALL, the HAR forest, the merged gyro-study data, firmware folders and the UCI test list all resolve; the study modules import.
+- `notebooks/README.md`: **new**, what's where and how to run it. `context.md`: repo layout shows `fall/` and `adl/`.
+
 ### 2026-12-06: Upgraded fall pipeline on the watch, shadow mode (`firmware/esp32W-models-upgraded/`)
 - `firmware/esp32W-models-upgraded/`: **new** sketch = copy of `Esp32Watch_NewModel` 0.9 (`.ino` renamed `esp32W-models-upgraded.ino`, version 1.0) + the "P4 + score" pipeline from part 4 in **shadow mode** (`FALL_V2_SHADOW 1`): today's pipeline still raises every alarm; V2 (XGBoost stage 2 on axes clipped to ±4 g → XGBoost confirmation at +3.0 s on the stage 2 score, wrist turn, stillness after, impact momentum, gyro-tracked downward speed / drop, rotation after) prints its verdict next to today's. Today's alarm waits up to 0.5 s for V2 when both see the same spike (sampling stops at the check-in); its decision never changes. Gyro history ring added; `# status_v2` line every minute; `# V2 EVENT` lines in RAW_STREAM mode.
 - Gyro sign measured during the calibration: the watch follows "up" with both signs through the turns between positions (also while the voice prompts and beeps play) and keeps the sign that lands on the next position; a **7th step (face up again)** adds a third 90-degree turn (3 of the 5 original turns are 180-degree flips, which can't tell). Needs 2 agreeing turns; saved as `gsign` with the calibration.
 - `fall_v2.h`: **new**, hand-written plain C (tree walker with XGBoost's missing branch, physics features, gyro tracking, sign vote). `fall_v2_model.h`, `fall_v2_test_vectors.h`: **new**, generated; boot self-test `fv2_self_test()`. `README.md`: new top section.
-- `notebooks/fall physics features/export_upgraded_models.py`: **new**. Trains both models on all 38 people on the GPU (stage 2: 200 trees depth 4, 5,486 nodes, threshold 0.2016; confirmation: 100 trees depth 3, 1,274 nodes, keep-99% threshold 0.0306; scores out-of-fold), writes the C headers, compiles `fall_v2.h` on the laptop with zig cc (no warnings) and compares with Python: stage 2 probability gap 1.2e-7 on 7,635 windows; on 1,641 candidates worst feature error 1.7e-3, **no decision differs**. CV sanity on all 38 people: today 785/873 falls at 44.8 /h, P4 + score 810/873 at 43.5 /h. Found and fixed a float precision bug in the stillness feature (one-pass std → two-pass). `.gitignore`: `export/` (laptop test build).
+- `notebooks/fall/fall physics features/export_upgraded_models.py`: **new**. Trains both models on all 38 people on the GPU (stage 2: 200 trees depth 4, 5,486 nodes, threshold 0.2016; confirmation: 100 trees depth 3, 1,274 nodes, keep-99% threshold 0.0306; scores out-of-fold), writes the C headers, compiles `fall_v2.h` on the laptop with zig cc (no warnings) and compares with Python: stage 2 probability gap 1.2e-7 on 7,635 windows; on 1,641 candidates worst feature error 1.7e-3, **no decision differs**. CV sanity on all 38 people: today 785/873 falls at 44.8 /h, P4 + score 810/873 at 43.5 /h. Found and fixed a float precision bug in the stillness feature (one-pass std → two-pass). `.gitignore`: `export/` (laptop test build).
 - **Compiles** for the ESP32-S3 (arduino-cli, ESP32 core 3.3.13, Huge APP): 2,154,591 bytes (68% of flash), 139,580 bytes of RAM (42%). Only warnings are the old `volatile ++` ones from the original sketch; none from the new code. Not yet flashed or run on the watch.
 
 ### 2026-12-06: Fall physics features, part 4: stacking (CV only)
-- `notebooks/fall physics features/04_stacking_cv.ipynb`: **new**. The confirmation model also gets the out-of-fold stage 2 score (GPU, same setup as part 2). After stage 3, P2 + score: 615/690 falls, 28.1 false alarms/h (−35%), passes the rule in CV by 0.3 points. **Instead of stage 3, P4 + score: 646/690 falls (+3.8 points) at 41.8 /h (−4%, today 43.5)**, the most promising design. CV only; to confirm on own recordings with a recall-first rule. `README.md` part 4, `results/04_*.csv`.
+- `notebooks/fall/fall physics features/04_stacking_cv.ipynb`: **new**. The confirmation model also gets the out-of-fold stage 2 score (GPU, same setup as part 2). After stage 3, P2 + score: 615/690 falls, 28.1 false alarms/h (−35%), passes the rule in CV by 0.3 points. **Instead of stage 3, P4 + score: 646/690 falls (+3.8 points) at 41.8 /h (−4%, today 43.5)**, the most promising design. CV only; to confirm on own recordings with a recall-first rule. `README.md` part 4, `results/04_*.csv`.
 
 ### 2026-12-06: progress.md overview updated
 - `progress.md`: Part A rows 22–24 and Part B blocks 22–24 (gyro study, physics features, grid search); last-change date.
 
 ### 2026-12-06: Grid search of the stage 2 model (XGBoost, GPU)
-- `notebooks/fall gridsearch/01_xgb_gridsearch.ipynb`: **new**. 96 XGBoost settings (trees, depth, learning rate, min_child_weight), 4-fold CV by person on the 31 training people, then the top 5 through the whole pipeline. Best on windows: 100 trees, depth 6, lr 0.05 (102 → 94 false alarms/h, −8%), but **no gain in the pipeline** (43.5 → 43.0 /h, range −2.0 to +1.2) → **no setting adopted**. Only models under ~1,000 nodes are clearly worse. `README.md`, `.gitignore`, `results/01_*.csv`: **new**.
-- `notebooks/testing for gyro/gyro_common.py`: `fit_xgb`, `train_for_fold` and `cv_events` take an optional `params` (XGBoost settings).
+- `notebooks/fall/fall gridsearch/01_xgb_gridsearch.ipynb`: **new**. 96 XGBoost settings (trees, depth, learning rate, min_child_weight), 4-fold CV by person on the 31 training people, then the top 5 through the whole pipeline. Best on windows: 100 trees, depth 6, lr 0.05 (102 → 94 false alarms/h, −8%), but **no gain in the pipeline** (43.5 → 43.0 /h, range −2.0 to +1.2) → **no setting adopted**. Only models under ~1,000 nodes are clearly worse. `README.md`, `.gitignore`, `results/01_*.csv`: **new**.
+- `notebooks/fall/testing for gyro/gyro_common.py`: `fit_xgb`, `train_for_fold` and `cv_events` take an optional `params` (XGBoost settings).
 
 ### 2026-12-06: Fall physics features, part 3: confirmatory test on the 7 test people
-- `notebooks/fall physics features/03_confirmatory_test.ipynb`: **new**. Pipeline, threshold (keep 99.5%) and pass rule fixed before the run; models trained on the 31 training people only (GPU). **P2 (accel + gyro physics) fails:** false alarms 37.7 → 23.5 /h (−38%, 95% range −52% to −21%) but falls caught 154 → 150 of 183 (−2.2 points; ≤1 allowed). P1 (accel only, secondary): −22% false alarms, −0.5 points. The test people are now used. No physics stage goes on the watch yet; next decider is our own recordings.
-- `notebooks/fall physics features/README.md`: part 3 results; `results/03_*.csv`: **new**.
+- `notebooks/fall/fall physics features/03_confirmatory_test.ipynb`: **new**. Pipeline, threshold (keep 99.5%) and pass rule fixed before the run; models trained on the 31 training people only (GPU). **P2 (accel + gyro physics) fails:** false alarms 37.7 → 23.5 /h (−38%, 95% range −52% to −21%) but falls caught 154 → 150 of 183 (−2.2 points; ≤1 allowed). P1 (accel only, secondary): −22% false alarms, −0.5 points. The test people are now used. No physics stage goes on the watch yet; next decider is our own recordings.
+- `notebooks/fall/fall physics features/README.md`: part 3 results; `results/03_*.csv`: **new**.
 
 ### 2026-12-06: Fall physics features, part 2: as a confirmation model in the pipeline
-- `notebooks/fall physics features/02_physics_in_pipeline.ipynb`: **new**. XGBoost confirmation model (GPU) on the physics features, 4-fold CV by person, threshold keeps 99% of falls reaching it, pass rule set before the run. After stage 3: **P1 accel physics −33% false alarms (43.5 → 29.1 /h), P2 with gyro −40% (→ 26.3 /h)**, on both datasets, but falls caught −1.2 / −1.01 points, so **both fail the ≤1-point rule (P2 by one fall)**. Instead of stage 3 (P3/P4): 29–30 of 31 quiet falls won back (+3.6–3.9 points) but +12–19% false alarms. `moving_frac` carries most of each decision. Next: stricter keep level fixed in advance, one run on the 7 test people.
-- `notebooks/fall physics features/README.md`: part 2 results; `results/02_*.csv`: **new**.
+- `notebooks/fall/fall physics features/02_physics_in_pipeline.ipynb`: **new**. XGBoost confirmation model (GPU) on the physics features, 4-fold CV by person, threshold keeps 99% of falls reaching it, pass rule set before the run. After stage 3: **P1 accel physics −33% false alarms (43.5 → 29.1 /h), P2 with gyro −40% (→ 26.3 /h)**, on both datasets, but falls caught −1.2 / −1.01 points, so **both fail the ≤1-point rule (P2 by one fall)**. Instead of stage 3 (P3/P4): 29–30 of 31 quiet falls won back (+3.6–3.9 points) but +12–19% false alarms. `moving_frac` carries most of each decision. Next: stricter keep level fixed in advance, one run on the 7 test people.
+- `notebooks/fall/fall physics features/README.md`: part 2 results; `results/02_*.csv`: **new**.
 - Artifact "SilverGuard Fall Stages" (claude.ai, private): flowchart of the watch's three stages.
 
 ### 2026-12-06: Fall physics features, part 1 (look, no training on them)
-- `notebooks/fall physics features/00_three_stages_explained.ipynb`: **new**. Plots the watch's three stages on four real candidates (fall caught, quiet fall lost at stage 3, daily activity stopped at stage 3, older person clapping that gets through), and a stage-by-stage chart of falls caught and false alarms per hour (spike alone 93.9% / 125 per h → + model 94.3% / 67 → + wrist turned 89.9% / 44). Nothing trained.
-- `notebooks/fall physics features/`: **new** folder. `physics_features.py`: 12 axis-free features per candidate (descent: dip, weightless speed, downward speed and drop height with "up" fixed or gyro-tracked; impact: momentum change; after: stillness; before: activity). `README.md`, `.gitignore`.
-- `notebooks/fall physics features/01_physics_features_eda.ipynb`: **new**. The gyro tracks "up" through a fall (error 18–27° vs 69–80° untracked; gyro sign FallAllD −1, WEDA +1). WEDA falls from walking reach 3.2 m/s and 0.8 m (physics predicted 3–4 m/s). Against the false alarms that get through all three stages: stillness after, momentum change at impact and gyro-tracked downward speed each reach AUC 0.7–0.85; the accel-only descent features are weak; `before_std_g` dropped (flips between datasets). Quiet falls lost to stage 3: 8/31 at best.
-- `notebooks/testing for gyro/gyro_common.py`: added `require_gpu()` and `cv_events()` (the CV candidate events, shared).
-- `notebooks/fall physics features/results/`: candidate features and separation table.
+- `notebooks/fall/fall physics features/00_three_stages_explained.ipynb`: **new**. Plots the watch's three stages on four real candidates (fall caught, quiet fall lost at stage 3, daily activity stopped at stage 3, older person clapping that gets through), and a stage-by-stage chart of falls caught and false alarms per hour (spike alone 93.9% / 125 per h → + model 94.3% / 67 → + wrist turned 89.9% / 44). Nothing trained.
+- `notebooks/fall/fall physics features/`: **new** folder. `physics_features.py`: 12 axis-free features per candidate (descent: dip, weightless speed, downward speed and drop height with "up" fixed or gyro-tracked; impact: momentum change; after: stillness; before: activity). `README.md`, `.gitignore`.
+- `notebooks/fall/fall physics features/01_physics_features_eda.ipynb`: **new**. The gyro tracks "up" through a fall (error 18–27° vs 69–80° untracked; gyro sign FallAllD −1, WEDA +1). WEDA falls from walking reach 3.2 m/s and 0.8 m (physics predicted 3–4 m/s). Against the false alarms that get through all three stages: stillness after, momentum change at impact and gyro-tracked downward speed each reach AUC 0.7–0.85; the accel-only descent features are weak; `before_std_g` dropped (flips between datasets). Quiet falls lost to stage 3: 8/31 at best.
+- `notebooks/fall/testing for gyro/gyro_common.py`: added `require_gpu()` and `cv_events()` (the CV candidate events, shared).
+- `notebooks/fall/fall physics features/results/`: candidate features and separation table.
 
 ### 2026-12-06: Gyro study, part 3 and conclusion: stay accelerometer-only
-- `notebooks/testing for gyro/gyro_common.py`: added the GPU training helpers (`fit_xgb`, `train_for_fold`) and a stages 1–3 watch simulator that also passes gyro windows to the model (`candidates`, `stage3_pass`, `event_counts`; same rules as `falling-DL/pipeline.py`).
-- `notebooks/testing for gyro/03_full_pipeline.ipynb`: **new**. Accel vs accel + gyro through stages 1–3, counted as events. After stage 3, accel + gyro has **~10% fewer false alarms** (−4.3 /h, 95% range −6.3 to −2.2) with no falls lost, but clearly only on FallAllD (−14%), not on WEDA-FALL (ranges cross 0). Gyro and stage 3 remove mostly different false alarms (38% overlap). The gyro can't rescue the 31 falls stage 3 loses (they rotate less than the false alarms).
-- `notebooks/testing for gyro/README.md`: **new**, the study's conclusion: keep the watch accel-only; re-test accel + gyro on own recordings.
-- `notebooks/testing for gyro/results/03_*.csv`: **new**.
+- `notebooks/fall/testing for gyro/gyro_common.py`: added the GPU training helpers (`fit_xgb`, `train_for_fold`) and a stages 1–3 watch simulator that also passes gyro windows to the model (`candidates`, `stage3_pass`, `event_counts`; same rules as `falling-DL/pipeline.py`).
+- `notebooks/fall/testing for gyro/03_full_pipeline.ipynb`: **new**. Accel vs accel + gyro through stages 1–3, counted as events. After stage 3, accel + gyro has **~10% fewer false alarms** (−4.3 /h, 95% range −6.3 to −2.2) with no falls lost, but clearly only on FallAllD (−14%), not on WEDA-FALL (ranges cross 0). Gyro and stage 3 remove mostly different false alarms (38% overlap). The gyro can't rescue the 31 falls stage 3 loses (they rotate less than the false alarms).
+- `notebooks/fall/testing for gyro/README.md`: **new**, the study's conclusion: keep the watch accel-only; re-test accel + gyro on own recordings.
+- `notebooks/fall/testing for gyro/results/03_*.csv`: **new**.
 - `context.md`: §5 gyro conclusion added; session log line for 2026-12-06.
 
 ### 2026-12-05: Gyro study, part 2: gyro only vs accel only vs both
-- `notebooks/testing for gyro/gyro_common.py`: **new**. Loads the merged data, cuts 2.5 s windows, makes 8 accel + 8 gyro magnitude features (adds `gm_energy`, `gm_tail_std`), threshold helper.
-- `notebooks/testing for gyro/02_gyro_vs_accel.ipynb`: **new**. XGBoost on the GPU (stage 4 settings), 4-fold CV by person on the 31 training people, the watch's 90%-recall threshold rule from inner CV. **Gyro only is worse:** about the same falls caught, but 2.7× the false alarms alone and 1.3× after the 2.5 g spike. **Accel + gyro vs accel only:** about 20% fewer false alarms after the spike (−23 /h per window, 95% range −32 to −16) with no falls lost. Test people not used. Next: check whether the gain survives stage 3 (wrist turned).
-- `notebooks/testing for gyro/results/02_*.csv`: **new**, summary, paired differences and per-person counts.
+- `notebooks/fall/testing for gyro/gyro_common.py`: **new**. Loads the merged data, cuts 2.5 s windows, makes 8 accel + 8 gyro magnitude features (adds `gm_energy`, `gm_tail_std`), threshold helper.
+- `notebooks/fall/testing for gyro/02_gyro_vs_accel.ipynb`: **new**. XGBoost on the GPU (stage 4 settings), 4-fold CV by person on the 31 training people, the watch's 90%-recall threshold rule from inner CV. **Gyro only is worse:** about the same falls caught, but 2.7× the false alarms alone and 1.3× after the 2.5 g spike. **Accel + gyro vs accel only:** about 20% fewer false alarms after the spike (−23 /h per window, 95% range −32 to −16) with no falls lost. Test people not used. Next: check whether the gain survives stage 3 (wrist turned).
+- `notebooks/fall/testing for gyro/results/02_*.csv`: **new**, summary, paired differences and per-person counts.
 
 ### 2026-12-05: Gyro study, part 1: FallAllD + WEDA-FALL matched, merged and split by person
-- `notebooks/testing for gyro/`: **new** folder for testing whether the gyro (and later physics features) helps the fall model.
-- `notebooks/testing for gyro/01_match_merge_split.ipynb`: **new**. Both datasets at 50 Hz (FallAllD 238 Hz → 50 Hz; WEDA-FALL bursty rows → even grid), units checked (still wrist 1.0 g, still gyro ≈ 0), accel clipped to ±4 g in both (WEDA's range), same 44 feature columns. Found the **axes don't match** (gravity mostly on x in FallAllD, z in WEDA), so only axis-free features are used from here. Merged: 3,484 recordings, 38 people, 873 falls, 13.3 h of daily activity. Split by person: 7 test people put aside, 31 in 4 folds. Nothing trained.
-- `notebooks/testing for gyro/person_split.csv`: **new**, the fixed person → fold table.
-- `notebooks/testing for gyro/.gitignore`: **new**, keeps the `processed/` cache out of git.
+- `notebooks/fall/testing for gyro/`: **new** folder for testing whether the gyro (and later physics features) helps the fall model.
+- `notebooks/fall/testing for gyro/01_match_merge_split.ipynb`: **new**. Both datasets at 50 Hz (FallAllD 238 Hz → 50 Hz; WEDA-FALL bursty rows → even grid), units checked (still wrist 1.0 g, still gyro ≈ 0), accel clipped to ±4 g in both (WEDA's range), same 44 feature columns. Found the **axes don't match** (gravity mostly on x in FallAllD, z in WEDA), so only axis-free features are used from here. Merged: 3,484 recordings, 38 people, 873 falls, 13.3 h of daily activity. Split by person: 7 test people put aside, 31 in 4 folds. Nothing trained.
+- `notebooks/fall/testing for gyro/person_split.csv`: **new**, the fixed person → fold table.
+- `notebooks/fall/testing for gyro/.gitignore`: **new**, keeps the `processed/` cache out of git.
 
 ### 2026-12-05: 0.9 flashed, watch streaming to the cloud confirmed
 - User flashed 0.9. Watch log: `# cloud: posted=3 → 5, failed=1, waiting=0, wifi=up` over ~75 s (the one failure was most likely the first connection after boot, then retried). Ingest log: `/ingest` 200, 0.04–0.08 s. Firestore `devices/watch-01`: `last_seen` 6 s before the check, state `still`, new `boot_id` `cafc2543` (the 25 Nov C3 record replaced).
@@ -559,24 +565,24 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 - `progress.md`: Block 9 status updated to match.
 
 ### 2026-11-30: UMAFall EDA notebook
-- `notebooks/falling-DL/eda_umafall.ipynb`: **new**, run (with `../still-moving-DL/.venv-tf`, reading the corrected zip directly, about 15 s; windows and the 14 features via `../fall model/fad_utils.py`). EDA of UMAFall wrist: 19 people from the file headers (falls only from 13 people aged 14–28; the two aged 60+ did ADLs only; subject 18 = 25% of recordings); mixed-sensor file layout, wrist about 20 Hz (phone 200 Hz); gyro stops at ±256 in 593/746 recordings; 208 falls (3 kinds) / 538 ADLs (12 kinds); trigger table (99.5% of falls, 34% of ADLs over 2.5 g); worst ADLs (clapping, hopping, jogging, downstairs, lying on a bed); wrist turn; **20 Hz test on FallAllD: peaks drop to 81%, falls over 2.5 g 97.5% → 88.9%**; features vs FallAllD; takeaways. Nothing trained.
-- `notebooks/still-moving-DL/Whats-Next.md` 4a: UMAFall item ticked with the result.
+- `notebooks/fall/falling-DL/eda_umafall.ipynb`: **new**, run (with `../still-moving-DL/.venv-tf`, reading the corrected zip directly, about 15 s; windows and the 14 features via `../fall model/fad_utils.py`). EDA of UMAFall wrist: 19 people from the file headers (falls only from 13 people aged 14–28; the two aged 60+ did ADLs only; subject 18 = 25% of recordings); mixed-sensor file layout, wrist about 20 Hz (phone 200 Hz); gyro stops at ±256 in 593/746 recordings; 208 falls (3 kinds) / 538 ADLs (12 kinds); trigger table (99.5% of falls, 34% of ADLs over 2.5 g); worst ADLs (clapping, hopping, jogging, downstairs, lying on a bed); wrist turn; **20 Hz test on FallAllD: peaks drop to 81%, falls over 2.5 g 97.5% → 88.9%**; features vs FallAllD; takeaways. Nothing trained.
+- `notebooks/adl/still-moving-DL/Whats-Next.md` 4a: UMAFall item ticked with the result.
 
 ### 2026-11-30: WEDA-FALL EDA notebook
-- `notebooks/falling-DL/eda_weda.ipynb`: **new**, run (with `../still-moving-DL/.venv-tf`, from `processed/weda_recordings.npz` + all raw accel files; windows and the 14 features via `../fall model/fad_utils.py`). EDA of WEDA-FALL: 25 people from the README tables (14 young did the falls, 11 aged 77–95 did ADLs only); raw timing (bursts every ~120 ms, 39–51 Hz, 0.01 g steps); 4 g ceiling (71% of falls, 22%/12% of young/older ADLs touch it, raw files); 350 falls / 619 ADLs with names; aligned fall shapes; 2.5 g trigger by group (98.6% of falls, 56% young / 36% older ADL recordings); worst ADLs (jogging, clapping, hitting a table, jumping, stumbling); wrist turn; windows and features; WEDA vs FallAllD (harder ADLs, flattened impacts, higher jerk, less stillness after a fall within 2.5 s; calibration 1.000 g); takeaways. Nothing trained.
+- `notebooks/fall/falling-DL/eda_weda.ipynb`: **new**, run (with `../still-moving-DL/.venv-tf`, from `processed/weda_recordings.npz` + all raw accel files; windows and the 14 features via `../fall model/fad_utils.py`). EDA of WEDA-FALL: 25 people from the README tables (14 young did the falls, 11 aged 77–95 did ADLs only); raw timing (bursts every ~120 ms, 39–51 Hz, 0.01 g steps); 4 g ceiling (71% of falls, 22%/12% of young/older ADLs touch it, raw files); 350 falls / 619 ADLs with names; aligned fall shapes; 2.5 g trigger by group (98.6% of falls, 56% young / 36% older ADL recordings); worst ADLs (jogging, clapping, hitting a table, jumping, stumbling); wrist turn; windows and features; WEDA vs FallAllD (harder ADLs, flattened impacts, higher jerk, less stillness after a fall within 2.5 s; calibration 1.000 g); takeaways. Nothing trained.
 
 ### 2026-11-30: FallAllD EDA notebook
-- `notebooks/falling-DL/eda_fallalld.ipynb`: **new**, run (with `../still-moving-DL/.venv-tf`, from the `processed/` caches + one raw file). EDA of FallAllD wrist (device 2): 13 people, 9 with falls; 523 falls / 1,992 ADLs; raw units (4,096 counts/g, 238 Hz), rest 0.994 g; impact at 8–12 s in 96% of falls; fall vs ADL shapes lined up on the impact (wrist goes still after a fall); peak |a| vs the 2.5 g trigger (97.5% of falls pass, 35.5% of ADL recordings; table for 2.0–4.0 g); ADL codes most likely to trigger; wrist turn (92% of falls > 20°, 49% of triggered ADLs); window balance (1 in 36 fall windows, 1 in 5 after the trigger); 14 features by class; correlations; takeaways. Nothing trained.
+- `notebooks/fall/falling-DL/eda_fallalld.ipynb`: **new**, run (with `../still-moving-DL/.venv-tf`, from the `processed/` caches + one raw file). EDA of FallAllD wrist (device 2): 13 people, 9 with falls; 523 falls / 1,992 ADLs; raw units (4,096 counts/g, 238 Hz), rest 0.994 g; impact at 8–12 s in 96% of falls; fall vs ADL shapes lined up on the impact (wrist goes still after a fall); peak |a| vs the 2.5 g trigger (97.5% of falls pass, 35.5% of ADL recordings; table for 2.0–4.0 g); ADL codes most likely to trigger; wrist turn (92% of falls > 20°, 49% of triggered ADLs); window balance (1 in 36 fall windows, 1 in 5 after the trigger); 14 features by class; correlations; takeaways. Nothing trained.
 
 ### 2026-11-30: HAR70+ EDA notebook
-- `notebooks/still-moving-DL/eda_har70.ipynb`: **new**, run. EDA of HAR70+ (18 people aged 70–95, lower back + thigh, no wrist): recordings (29–51 min, 12.6 h, all labelled), one raw file, time per activity (still 30% / moving 70%) and what 30 s windows would keep (7.6 of 12.6 h), bout lengths (median 3 s; standing median 2.4 s; 25% of walking in bouts under 30 s), session timelines, example back/thigh signals, simple 10 s features by activity (shuffling barely moves; sitting vs standing only visible as thigh angle), comparison with Capture-24 and GOTOV (body position changes the numbers), calibration at rest (back 1.000 g, thigh 1.08 g), takeaways. Nothing trained.
+- `notebooks/adl/still-moving-DL/eda_har70.ipynb`: **new**, run. EDA of HAR70+ (18 people aged 70–95, lower back + thigh, no wrist): recordings (29–51 min, 12.6 h, all labelled), one raw file, time per activity (still 30% / moving 70%) and what 30 s windows would keep (7.6 of 12.6 h), bout lengths (median 3 s; standing median 2.4 s; 25% of walking in bouts under 30 s), session timelines, example back/thigh signals, simple 10 s features by activity (shuffling barely moves; sitting vs standing only visible as thigh angle), comparison with Capture-24 and GOTOV (body position changes the numbers), calibration at rest (back 1.000 g, thigh 1.08 g), takeaways. Nothing trained.
 
 ### 2026-11-30: GOTOV EDA notebook
-- `notebooks/still-moving-DL/eda_gotov.ipynb`: **new**, run. The same simple EDA for GOTOV (35 older adults, lab routine): people, one raw file, labelled time per activity vs windows kept (stairs and jumping give no windows), class balance (no sleep; still 37% / moving 63%), the routine's order, example windows, features by activity, GOTOV vs Capture-24 per class (movement features match; wrist angle turned; lab sitting much stiller; standing looks still; cycling looks light), rest calibration (1.012 g), feature correlations, takeaways. Nothing trained.
+- `notebooks/adl/still-moving-DL/eda_gotov.ipynb`: **new**, run. The same simple EDA for GOTOV (35 older adults, lab routine): people, one raw file, labelled time per activity vs windows kept (stairs and jumping give no windows), class balance (no sleep; still 37% / moving 63%), the routine's order, example windows, features by activity, GOTOV vs Capture-24 per class (movement features match; wrist angle turned; lab sitting much stiller; standing looks still; cycling looks light), rest calibration (1.012 g), feature correlations, takeaways. Nothing trained.
 
 ### 2026-11-30: Capture-24 EDA notebook
-- `notebooks/still-moving-DL/eda_capture24.ipynb`: **new**, run. Simple EDA of Capture-24: people (age/sex), one raw file (100 Hz, g), labelled hours and class balance (sleep 37.6%, sedentary 39.6%, light 18.0%, moderate-vigorous 4.8%), class mix per person and by age, time of day, example windows, 6 features by class, feature correlations, and what each finding means for the models. Nothing trained.
-- `notebooks/still-moving-DL/.venv-tf`: `matplotlib` installed and added to `requirements-dl.txt`.
+- `notebooks/adl/still-moving-DL/eda_capture24.ipynb`: **new**, run. Simple EDA of Capture-24: people (age/sex), one raw file (100 Hz, g), labelled hours and class balance (sleep 37.6%, sedentary 39.6%, light 18.0%, moderate-vigorous 4.8%), class mix per person and by age, time of day, example windows, 6 features by class, feature correlations, and what each finding means for the models. Nothing trained.
+- `notebooks/adl/still-moving-DL/.venv-tf`: `matplotlib` installed and added to `requirements-dl.txt`.
 
 ### 2026-12-01: `firmware/Esp32Watch_NewModel/`: softer speaker, mic diagnostics
 - Speaker: default volume 85 → 70. The ES8311 DAC register went from 216 (+12.5 dB digital boost) to 178 (−6.5 dB). Tone amplitude 10000 → 8000. `+` / `-` change the volume by 5, saved in flash (`sgaudio`).
@@ -599,53 +605,53 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 - **New folder**, based on `firmware/espwatch_prototype/` (same Wi-Fi bridge, screen, touch check-in, audio):
   - `Esp32Watch_NewModel.ino`: accel-only fall pipeline (2.5 g → 30-tree forest on 8 accel features → wrist turned > 20°; stage 4 off, switch `FALL_STAGE4`), the 30 s activity model (XGBoost + live HMM) on core 0, still/moving forest unchanged, every sample through `to_model_frame()`. Self-test of all three models. New switch `LOCKOUT_CONFIRMED_ONLY` (off, untested). `# EVENT ACTIVITY` lines for `record.py`; event lines lost `max_dps_before`.
   - `fall_features.h` (8 accel features), `watch_setup.h` (calibration + axes, **placeholders**), `README.md`.
-  - Generated by `notebooks/falling-DL/export_accel_fall_model.py`: `fall_model.h` (threshold 0.233333), `fall_model_trees.h` (30 trees, 5,884 nodes), `test_vectors.h`.
+  - Generated by `notebooks/fall/falling-DL/export_accel_fall_model.py`: `fall_model.h` (threshold 0.233333), `fall_model_trees.h` (30 trees, 5,884 nodes), `test_vectors.h`.
   - Copied: `har_model.h`, `sg_xgb.h`, `sg_xgb_model.h`, `sg_xgb_test_vectors.h`, `wifi_config.example.h`.
-- `notebooks/falling-DL/export_accel_fall_model.py`: **new**. Trains (CPU, 2 threads, user approved) and exports the forest, checks C vs Python on 5,370 windows (0 decisions differ) and WEDA-FALL in the simulated watch (326/350, 110.2 and 63.3 false alarms/h).
+- `notebooks/fall/falling-DL/export_accel_fall_model.py`: **new**. Trains (CPU, 2 threads, user approved) and exports the forest, checks C vs Python on 5,370 windows (0 decisions differ) and WEDA-FALL in the simulated watch (326/350, 110.2 and 63.3 false alarms/h).
 - Checked on the laptop: compiles for the ESP32-S3 (1.24 MB; needs the "Huge APP" partition once the screen library is in); boot self-test all PASS.
-- `notebooks/still-moving-DL/.venv-tf`: emlearn 0.23.2 installed; `requirements-dl.txt` updated.
+- `notebooks/adl/still-moving-DL/.venv-tf`: emlearn 0.23.2 installed; `requirements-dl.txt` updated.
 
 ### 2026-12-01: Fall detector progress page
-- `notebooks/falling-DL/progress_page_data.py`: **new**. Builds the data for a private claude.ai page (https://claude.ai/artifact/HcSEccsMzAfnCcaMXbhPsC) showing every fall-detector evaluation from the start, the milestones, people, stages and the four-model comparison.
+- `notebooks/fall/falling-DL/progress_page_data.py`: **new**. Builds the data for a private claude.ai page (https://claude.ai/artifact/HcSEccsMzAfnCcaMXbhPsC) showing every fall-detector evaluation from the start, the milestones, people, stages and the four-model comparison.
 
-### 2026-12-01: `notebooks/falling-DL/` Stages 4 and 5 run: XGBoost, CNN, SVM
+### 2026-12-01: `notebooks/fall/falling-DL/` Stages 4 and 5 run: XGBoost, CNN, SVM
 - `stage4_xgb_cnn.ipynb`: run on the GPU (XGBoost 60 s, CNN 27 min), conclusions written. `results/stage4_*` **new** (incl. `stage4_xgb_all13.json`, `stage4_cnn_all13.keras`).
 - `models.py`: `SVM` added. `stage5_svm.ipynb`: **new**, run on the CPU with 2 threads (user approved, 26 s). `results/stage5_*` **new**.
 - Result: none of the three replaces the forest (see Block 20).
 - `Whats-Next.md` 4c and `context.md` section 5 updated.
 - Note: in `.venv-tf`, `python -m jupyter ...` now exits silently with code 1; `python -m nbconvert ...` works.
 
-### 2026-12-01: `notebooks/falling-DL/` Stage 4 written (XGBoost + CNN), not yet run
-- `notebooks/falling-DL/models.py`, `stage4_xgb_cnn.ipynb`: **new**. Not run: PyTorch can't see the GPU and `nvidia-smi` reports "insufficient permissions", even outside the sandbox. By the GPU-only rule, no CPU fallback.
-- `notebooks/falling-DL/pipeline.py`: takes any model with a `score` function (not only the forest).
-- `notebooks/falling-DL/common.py`: imports without emlearn (for `.venv-tf`); docstring notes the anaconda change.
+### 2026-12-01: `notebooks/fall/falling-DL/` Stage 4 written (XGBoost + CNN), not yet run
+- `notebooks/fall/falling-DL/models.py`, `stage4_xgb_cnn.ipynb`: **new**. Not run: PyTorch can't see the GPU and `nvidia-smi` reports "insufficient permissions", even outside the sandbox. By the GPU-only rule, no CPU fallback.
+- `notebooks/fall/falling-DL/pipeline.py`: takes any model with a `score` function (not only the forest).
+- `notebooks/fall/falling-DL/common.py`: imports without emlearn (for `.venv-tf`); docstring notes the anaconda change.
 - Found: `anaconda3` (scikit-learn 1.2.2 + emlearn) was replaced by `anaconda4` (scikit-learn 1.9.1, no emlearn) on 2026-11-29.
 
-### 2026-11-27: `notebooks/falling-DL/` Stage 3 run
+### 2026-11-27: `notebooks/fall/falling-DL/` Stage 3 run
 - `stage3_on_device_pipeline.ipynb`: run on the CPU with 2 threads (user approved, 47 s), conclusions written. `results/stage3_*.csv`, `stage3_candidates.csv.gz`: **new**.
-- `notebooks/still-moving-DL/Whats-Next.md`: 4a items 2 and 3 ticked (UMAFall and a firmware lockout fix split out as new items).
+- `notebooks/adl/still-moving-DL/Whats-Next.md`: 4a items 2 and 3 ticked (UMAFall and a firmware lockout fix split out as new items).
 - `context.md` section 5: the whole-pipeline result added.
 
-### 2026-11-27: `notebooks/falling-DL/` Stage 3 written (full on-device pipeline), not yet run
-- `notebooks/falling-DL/pipeline.py`: **new**. Simulator of the watch's fall pipeline (copies the firmware, including: an unmeasurable turn alarms; the lockout starts even for rejected candidates).
-- `notebooks/falling-DL/stage3_on_device_pipeline.ipynb`: **new**, not yet run (needs CPU forest training, waiting for the user's OK).
-- `notebooks/falling-DL/common.py`: `load_fallalld_recordings`, `load_weda_recordings` (cached in `processed/`), `train_watch_forest`; `pooled` works for event tables too.
+### 2026-11-27: `notebooks/fall/falling-DL/` Stage 3 written (full on-device pipeline), not yet run
+- `notebooks/fall/falling-DL/pipeline.py`: **new**. Simulator of the watch's fall pipeline (copies the firmware, including: an unmeasurable turn alarms; the lockout starts even for rejected candidates).
+- `notebooks/fall/falling-DL/stage3_on_device_pipeline.ipynb`: **new**, not yet run (needs CPU forest training, waiting for the user's OK).
+- `notebooks/fall/falling-DL/common.py`: `load_fallalld_recordings`, `load_weda_recordings` (cached in `processed/`), `train_watch_forest`; `pooled` works for event tables too.
 - Found: the 5 s lockout can lose a fall when an earlier spike is rejected (see Block 20).
 
-### 2026-11-27: `notebooks/falling-DL/` Stage 2: accel-only fall forest
-- `notebooks/falling-DL/common.py`: the leave-one-person-out loop (`leave_one_person_out`, `pick_threshold` with a thread limit) and `paired_bootstrap_people` moved in here, so every stage uses one code path.
-- `notebooks/falling-DL/stage2_accel_only.ipynb`, `results/stage2_accel_only_per_person.csv`, `stage2_accel_only_summary.csv`: **new**. Dropping the gyro: recall −0.3 points (−1.9 to +1.6), false alarms +5% (+1.0 to +9.6 /h). Run on the CPU with 2 threads (user approved, 30 s).
+### 2026-11-27: `notebooks/fall/falling-DL/` Stage 2: accel-only fall forest
+- `notebooks/fall/falling-DL/common.py`: the leave-one-person-out loop (`leave_one_person_out`, `pick_threshold` with a thread limit) and `paired_bootstrap_people` moved in here, so every stage uses one code path.
+- `notebooks/fall/falling-DL/stage2_accel_only.ipynb`, `results/stage2_accel_only_per_person.csv`, `stage2_accel_only_summary.csv`: **new**. Dropping the gyro: recall −0.3 points (−1.9 to +1.6), false alarms +5% (+1.0 to +9.6 /h). Run on the CPU with 2 threads (user approved, 30 s).
 
-### 2026-11-27: `notebooks/falling-DL/` started (Block 20, Whats-Next 4a)
-- `notebooks/falling-DL/common.py`, `stage1_cv_by_person.ipynb`, `.gitignore`: **new**. Leave-one-person-out test of the current watch fall pipeline. Run on the CPU with 2 threads (approved by the user: scikit-learn forests have no GPU version, 23 s): 91.6% recall (87.8 to 95.0%), 102 false alarms/h (77 to 130), 497/523 falls.
-- `notebooks/falling-DL/results/stage1_cv_per_person.csv`, `stage1_cv_summary.csv`: **new** (`stage1_cv_votes.npz` is git-ignored).
-- `notebooks/still-moving-DL/Whats-Next.md`: 4a item 1 ticked, with the result.
+### 2026-11-27: `notebooks/fall/falling-DL/` started (Block 20, Whats-Next 4a)
+- `notebooks/fall/falling-DL/common.py`, `stage1_cv_by_person.ipynb`, `.gitignore`: **new**. Leave-one-person-out test of the current watch fall pipeline. Run on the CPU with 2 threads (approved by the user: scikit-learn forests have no GPU version, 23 s): 91.6% recall (87.8 to 95.0%), 102 false alarms/h (77 to 130), 497/523 falls.
+- `notebooks/fall/falling-DL/results/stage1_cv_per_person.csv`, `stage1_cv_summary.csv`: **new** (`stage1_cv_votes.npz` is git-ignored).
+- `notebooks/adl/still-moving-DL/Whats-Next.md`: 4a item 1 ticked, with the result.
 - `context.md` section 5: the cross-validated row added to the fall model table.
 - Found while loading the data: only 9 of the 13 FallAllD people have falls, and all 73 falls in the old test split are from person 1. 13 of 523 falls never pass the 2.5 g trigger.
 
-### 2026-11-26: Activity folder renamed to `notebooks/still-moving-DL/`, merged into `main`
-- `notebooks/DEEPDEEPDEEP_learning/` → `notebooks/still-moving-DL/` (committed as a rename). References updated in `tests/HOW_TO_RECORD.md`, `export/sg_xgb.h`, `Whats-Next.md` and this file.
-- `notebooks/still-moving-DL/requirements-dl.txt`: **new**. The Python packages and versions for the folder's environment (plus PyTorch with CUDA), so teammates can rebuild it.
+### 2026-11-26: Activity folder renamed to `notebooks/adl/still-moving-DL/`, merged into `main`
+- `notebooks/DEEPDEEPDEEP_learning/` → `notebooks/adl/still-moving-DL/` (committed as a rename). References updated in `tests/HOW_TO_RECORD.md`, `export/sg_xgb.h`, `Whats-Next.md` and this file.
+- `notebooks/adl/still-moving-DL/requirements-dl.txt`: **new**. The Python packages and versions for the folder's environment (plus PyTorch with CUDA), so teammates can rebuild it.
 - Branch `activity-model-v2` merged into `main`.
 
 ### 2026-11-26: Activity model v2 (Block 19) + recording guide
@@ -775,5 +781,5 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ### Before the first commit (from `context.md` session log)
 - **2026-11-06:** Dataset EDA of Capture-24 and GOTOV vs UCI-HAR. Neither has a gyroscope; GOTOV's real rate is 85.7 Hz.
-- **2026-11-04 onward:** Fall work: dataset audit → FallAllD model → WEDA-FALL test → prototype tuning (stages 3 and 3b). See `notebooks/update_since_wed_4nov.ipynb`.
+- **2026-11-04 onward:** Fall work: dataset audit → FallAllD model → WEDA-FALL test → prototype tuning (stages 3 and 3b). See `notebooks/fall/update_since_wed_4nov.ipynb`.
 - **2026-10-24:** `context.md`, repo skeleton, `basestation/config.yaml`, `.gitignore` created.

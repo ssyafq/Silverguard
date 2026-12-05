@@ -5,7 +5,7 @@
 //    flash and loaded at every boot. ACC_OFFSET_G / ACC_GAIN below are only used until that has been done
 //    (or after 'x' clears it).
 // 2. AXES for the 30 s activity model (MODEL_FROM, MODEL_SIGN, MIRROR): need 3+ hours of normal wear from
-//    3-5 people, analysed on the laptop: notebooks/still-moving-DL/stage7_axis_alignment.ipynb, section 6
+//    3-5 people, analysed on the laptop: notebooks/adl/still-moving-DL/stage7_axis_alignment.ipynb, section 6
 //    (watch_alignment.py). Until then: the watch's own axes, and AXES_DONE = false.
 //
 // The fall model and the still/moving model use only magnitudes and the angle between two gravity directions,

@@ -1,6 +1,6 @@
 # Esp32Watch_NewModel: the new models on the Waveshare watch
 
-This is [`espwatch_prototype`](../espwatch_prototype/) with the models from `notebooks/falling-DL` and `notebooks/still-moving-DL`. It runs on the same watch (Waveshare ESP32-S3-Touch-AMOLED-2.06) and talks to the same laptop bridge over Wi-Fi. The screen, touch check-in, speaker, mic and the `r` `P` `L` `b` `m` `h` commands all work as before.
+This is [`espwatch_prototype`](../espwatch_prototype/) with the models from `notebooks/fall/falling-DL` and `notebooks/adl/still-moving-DL`. It runs on the same watch (Waveshare ESP32-S3-Touch-AMOLED-2.06) and talks to the same laptop bridge over Wi-Fi. The screen, touch check-in, speaker, mic and the `r` `P` `L` `b` `m` `h` commands all work as before.
 
 ## What's new
 
@@ -12,7 +12,7 @@ This is [`espwatch_prototype`](../espwatch_prototype/) with the models from `not
 | Calibration | none | every sample goes through `to_model_frame()` in `watch_setup.h` (**placeholders until measured**) |
 | Gyro | used by the fall model | read and recorded, **not used by any model** |
 
-**Why these choices** (details in `notebooks/falling-DL/`):
+**Why these choices** (details in `notebooks/fall/falling-DL/`):
 - **Accel-only fall forest.** With every person tested once, it catches as many falls as the gyro model (FallAllD 463 vs 464 of 523) with the same false alarms. On WEDA-FALL, another watch, it has 12.5 fewer false alarms per hour (Stage 3).
 - **No falling-motion stage.** On the datasets it did almost nothing. Without the gyro, its dip-only version **loses real falls** (−3.8 points on FallAllD, −7.7 on WEDA-FALL). It was added for putting the watch down, so **test that** (below) before deciding.
 - **The forest stays.** XGBoost, a 1D CNN and an SVM didn't beat it on both datasets (Stages 4–5).
@@ -96,10 +96,10 @@ This sketch sets the output rate to ~125 Hz (`CTRL2 = 0x36`, `CTRL3 = 0x76`) and
 |---|---|
 | `Esp32Watch_NewModel.ino` | The sketch |
 | `fall_features.h` | The 8 accel features + the 5 still/moving features, in C, matching the Python |
-| `fall_model.h`, `fall_model_trees.h` | **Generated** by `notebooks/falling-DL/export_accel_fall_model.py`: the 30-tree forest and its threshold |
+| `fall_model.h`, `fall_model_trees.h` | **Generated** by `notebooks/fall/falling-DL/export_accel_fall_model.py`: the 30-tree forest and its threshold |
 | `test_vectors.h` | **Generated** by the same script: 3 FallAllD windows + Python's answers, plus the still/moving vectors |
 | `har_model.h` | Still / moving forest, unchanged |
-| `sg_xgb.h`, `sg_xgb_model.h`, `sg_xgb_test_vectors.h` | Activity model, copied from `notebooks/still-moving-DL/export/` (Stage 8) |
+| `sg_xgb.h`, `sg_xgb_model.h`, `sg_xgb_test_vectors.h` | Activity model, copied from `notebooks/adl/still-moving-DL/export/` (Stage 8) |
 | `watch_setup.h` | Calibration (offset, gain per axis) and the activity model's axes for **this** watch. Placeholders for now |
 | `wifi_config.example.h` | Copy to `wifi_config.h` and fill in (git-ignored) |
 | `silverguard_stream.h` | Cloud streaming (copy of `streaming/firmware/watch_streaming/silverguard_stream.h`; keep the copies identical) |
@@ -169,7 +169,7 @@ Run the laptop bridge exactly as before: `python -m basestation.voice.watch_brid
 2. **Sampling stays at 50 Hz:** `dropped` in the status line stays 0, including when a 30 s window is processed.
 3. **Falls onto a mattress** (with a spotter, after ethics/supervisor approval): forward, backward, sideways, from sitting. Note which alarm.
 4. **The hard non-falls:** sitting down hard, dropping onto a sofa, clapping, hitting a table, **putting the watch down on a table**, taking it off, waving. Record which raise `FALL DETECTED`. If putting it down alarms often, try `FALL_STAGE4 1` and repeat both lists.
-5. **Calibrate first** with the button (above). Then the **axes for the activity model:** 3+ hours of normal wear from 3–5 people, analysed with `notebooks/still-moving-DL/stage7_axis_alignment.ipynb` section 6. Put the result in `watch_setup.h` and set `AXES_DONE = true`. Until then, treat the 30 s levels as a smoke test only.
+5. **Calibrate first** with the button (above). Then the **axes for the activity model:** 3+ hours of normal wear from 3–5 people, analysed with `notebooks/adl/still-moving-DL/stage7_axis_alignment.ipynb` section 6. Put the result in `watch_setup.h` and set `AXES_DONE = true`. Until then, treat the 30 s levels as a smoke test only.
 
 Recording any of these with `RAW_STREAM 1` and `record.py` keeps the raw data (accel **and** gyro) for re-testing on the laptop.
 

@@ -1,6 +1,6 @@
 // SilverGuard "esp32W-models-upgraded": Esp32Watch_NewModel 0.9 + the upgraded fall pipeline running in SHADOW MODE.
 //
-//   - 1.0 (this sketch): the upgraded fall pipeline "P4 + score" (fall_v2.h, notebooks/fall physics features):
+//   - 1.0 (this sketch): the upgraded fall pipeline "P4 + score" (fall_v2.h, notebooks/fall/fall physics features):
 //          stage 1   |a| (axes clipped to +-4 g) > 2.5 g
 //          stage 2   XGBoost on the 8 accel features (replaces the 30-tree forest)
 //          confirm   3.0 s after the spike, a second XGBoost decides from the stage 2 score, the wrist turn and
@@ -16,7 +16,7 @@
 //          6-position calibration (hold BOOT 3 s) from the turns between positions and saved with it. Until then
 //          V2 runs without the two descent features (the trees' "missing" branch).
 //        - Models: fall_v2_model.h + fall_v2_test_vectors.h, written by
-//          notebooks/fall physics features/export_upgraded_models.py (trained on all 38 people, checked in C on the
+//          notebooks/fall/fall physics features/export_upgraded_models.py (trained on all 38 people, checked in C on the
 //          laptop against Python). Boot self-test checks them again on the watch.
 //
 // Based on "Esp32Watch NewModel": espwatch_prototype with the new models, on the Waveshare
@@ -26,10 +26,10 @@
 // touch "I'M OK" / "NEED HELP", BOOT button, 30 s countdown, TCP port 3333 to the laptop bridge). What changed:
 //   - fall model:  ACCELEROMETER ONLY. 2.5 g trigger -> 30-tree forest on 8 accel features -> wrist turned
 //                  > 20 deg. The "falling motion before the knock" stage is off by default (FALL_STAGE4).
-//                  Tested in notebooks/falling-DL (Stages 2-3): as many falls as the old gyro model, same or
-//                  fewer false alarms. Exported by notebooks/falling-DL/export_accel_fall_model.py.
+//                  Tested in notebooks/fall/falling-DL (Stages 2-3): as many falls as the old gyro model, same or
+//                  fewer false alarms. Exported by notebooks/fall/falling-DL/export_accel_fall_model.py.
 //   - activity model (new): XGBoost + live HMM on 30 s windows -> sleep / sedentary / light / moderate-vigorous
-//                  (notebooks/still-moving-DL, Stage 8). Runs on the other CPU core so the 50 Hz sampling never
+//                  (notebooks/adl/still-moving-DL, Stage 8). Runs on the other CPU core so the 50 Hz sampling never
 //                  waits for it. Needs watch_setup.h (calibration + axes) from this watch's recordings.
 //   - still / moving every 0.5 s: the old HAR forest, unchanged (the team hasn't decided yet which still/moving
 //                  answer the inactivity alert uses; Whats-Next.md section 2).

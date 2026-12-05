@@ -112,7 +112,7 @@ Firestore layout:
 
 A 5 s lockout follows each candidate. The gyro is read and recorded but no model uses it. A 4th stage ("fell before the knock") exists behind the switch `FALL_STAGE4`, **off** by default: on the datasets it did almost nothing, and its accel-only version loses real falls. Turn it on only if putting the watch down keeps alarming.
 
-**Earlier prototypes** (v0.4 / FinalPrototype, ESP32 + MPU-6050) ran 4 stages with a 14-feature accel + gyro forest; stage 4 there was "the arm dropped **and** spun before the knock". Stages 3–4 were added after testing on that prototype, where hitting the table and putting the watch down used to set it off. The switch to accel only and no stage 4 follows `notebooks/falling-DL/` Stage 3 (below).
+**Earlier prototypes** (v0.4 / FinalPrototype, ESP32 + MPU-6050) ran 4 stages with a 14-feature accel + gyro forest; stage 4 there was "the arm dropped **and** spun before the knock". Stages 3–4 were added after testing on that prototype, where hitting the table and putting the watch down used to set it off. The switch to accel only and no stage 4 follows `notebooks/fall/falling-DL/` Stage 3 (below).
 
 **Calibration on the watch:** hold BOOT 3 s, 6 positions (spoken instructions), per-axis offset + gain saved in flash. The activity model's **axes** still need hours of normal wear analysed with Stage 7 (`watch_setup.h`, `AXES_DONE`), not done yet.
 
@@ -127,15 +127,15 @@ A 5 s lockout follows each candidate. The gyro is read and recorded but no model
 | Random forest, 30 trees (on watch) | 94% | ~86 | 73/73 |
 | Same, **leave one person out (all 13)** | **91.6%** (87.8–95.0%) | **102** (77–130) | 497/523 |
 
-**Whole watch pipeline** (all 4 stages, 5 s lockout, counted as events; FallAllD leave one person out): **464/523 falls (88.7%), 38.7 false alarms per hour** of daily activity. Accel only without stage 4 does the same (and better on WEDA-FALL), so the gyro may not be needed (`notebooks/falling-DL/stage3_on_device_pipeline.ipynb`).
+**Whole watch pipeline** (all 4 stages, 5 s lockout, counted as events; FallAllD leave one person out): **464/523 falls (88.7%), 38.7 false alarms per hour** of daily activity. Accel only without stage 4 does the same (and better on WEDA-FALL), so the gyro may not be needed (`notebooks/fall/falling-DL/stage3_on_device_pipeline.ipynb`).
 
 **Other stage 2 models** (accel only, same pipeline and tests): XGBoost, a 1D CNN and an RBF SVM all land within a few falls and a few false alarms per hour of the forest; none beats it on both FallAllD and WEDA-FALL, so the forest stays (`stage4_xgb_cnn.ipynb`, `stage5_svm.ipynb`).
 
-The rows above use one split (people 1, 11, 12), whose 73 falls are all person 1's: only 9 of 13 people recorded falls. The cross-validated row is the one to quote (`notebooks/falling-DL/stage1_cv_by_person.ipynb`).
+The rows above use one split (people 1, 11, 12), whose 73 falls are all person 1's: only 9 of 13 people recorded falls. The cross-validated row is the one to quote (`notebooks/fall/falling-DL/stage1_cv_by_person.ipynb`).
 
 - Gyroscope helps a little (~10–17% fewer false alarms).
-- **Gyro study (2026-12-06, `notebooks/testing for gyro/`, FallAllD + WEDA-FALL merged, CV by person):** gyro **alone** is worse than accel (2.7× the false alarms; 1.3× after the 2.5 g spike). Accel + gyro through stages 1–3: **~10% fewer false alarms, no falls lost**, but clear only on FallAllD (−14%), not on WEDA-FALL (−2 to −4%, ranges cross 0). It is not a repeat of stage 3 (38% overlap) and can't rescue the falls stage 3 loses (they rotate less). **Decision: stay accel-only; re-test accel + gyro on our own recordings.** The two datasets' x/y/z axes don't line up, so only axis-free features are used.
-- **Physics features (2026-12-06, `notebooks/fall physics features/`):** a confirmation model after stage 3 on stillness after the spike, momentum change at impact and gyro-tracked downward speed / drop height. Cross-validated: −40% false alarms, −1.0 point falls. **Confirmatory test on the 7 untouched test people: −38% false alarms but −2.2 points falls (4 of 154 lost) → fails the pre-set rule (≤1 point); not put on the watch.** The test people are used up; the next test must be our own recordings. The gyro tracks "down" well (error 18–27° vs 69–80° untracked), so the gyro is useful as a physics tool even though it adds little as rotation-speed features.
+- **Gyro study (2026-12-06, `notebooks/fall/testing for gyro/`, FallAllD + WEDA-FALL merged, CV by person):** gyro **alone** is worse than accel (2.7× the false alarms; 1.3× after the 2.5 g spike). Accel + gyro through stages 1–3: **~10% fewer false alarms, no falls lost**, but clear only on FallAllD (−14%), not on WEDA-FALL (−2 to −4%, ranges cross 0). It is not a repeat of stage 3 (38% overlap) and can't rescue the falls stage 3 loses (they rotate less). **Decision: stay accel-only; re-test accel + gyro on our own recordings.** The two datasets' x/y/z axes don't line up, so only axis-free features are used.
+- **Physics features (2026-12-06, `notebooks/fall/fall physics features/`):** a confirmation model after stage 3 on stillness after the spike, momentum change at impact and gyro-tracked downward speed / drop height. Cross-validated: −40% false alarms, −1.0 point falls. **Confirmatory test on the 7 untouched test people: −38% false alarms but −2.2 points falls (4 of 154 lost) → fails the pre-set rule (≤1 point); not put on the watch.** The test people are used up; the next test must be our own recordings. The gyro tracks "down" well (error 18–27° vs 69–80° untracked), so the gyro is useful as a physics tool even though it adds little as rotation-speed features.
 - WEDA-FALL (different smartwatch): 322–340/350 falls caught, but false alarms 4–8× higher. That's **domain shift**, so testing on our own watch matters most.
 - Stages 3–4 on WEDA-FALL: table hits 54→28/73, clapping 63→39/74, older adults' daily activities 49→26/157, real falls 342→338/350.
 
@@ -143,7 +143,7 @@ The rows above use one split (people 1, 11, 12), whose 73 falls are all person 1
 - UCI HAR, labels merged into still vs moving. On HAR70+ (age 70+): 93% vs a one-rule baseline at 86%.
 - Wrist data (Capture-24): model, second model and one-rule baseline all score about **0.74 balanced accuracy**, a tie.
 - Richer features (10 s windows): +6 points on Capture-24 but −1 on GOTOV. That failed the pre-set test, so the 0.5 s still/moving forest stays as it was (it still runs on the watch).
-- **Activity model v2** (`notebooks/still-moving-DL/`): XGBoost + HMM on 30 s windows, 4 levels (sleep / sedentary / light / moderate-vigorous), Capture-24 cross-validated (4-class kappa 0.822), carries over to GOTOV. Exported to C and **running on the watch** every 30 s on the second core. Sleep is shown as Resting for now (`SHOW_SLEEP 0`), and the levels are a smoke test until the axes are set.
+- **Activity model v2** (`notebooks/adl/still-moving-DL/`): XGBoost + HMM on 30 s windows, 4 levels (sleep / sedentary / light / moderate-vigorous), Capture-24 cross-validated (4-class kappa 0.822), carries over to GOTOV. Exported to C and **running on the watch** every 30 s on the second core. Sleep is shown as Resting for now (`SHOW_SLEEP 0`), and the levels are a smoke test until the axes are set.
 - Inactivity alert ("no movement for N minutes during waking hours") is a rule on top. Not built yet.
 
 **Priority: high fall recall.** A missed fall is worse than a false alert, but false alarms per hour must still be measured and kept tolerable.
@@ -241,7 +241,9 @@ Final deadline: report, poster and video by ~7 Feb 2027 (presentation the week o
 │   └── config.yaml
 ├── evaluation/           # Obj 4 metrics (to fill)
 ├── data/raw/, data/labels/   # recordings (personal data not committed)
-├── notebooks/            # model exploration
+├── notebooks/            # model exploration (README there)
+│   ├── fall/             # fall detection: fall model, falling-DL, testing for gyro, fall physics features, fall gridsearch
+│   └── adl/              # daily activity: still/moving + activity levels (Model based of UCI DataSet, Developing stronger movement classifier, still-moving-DL)
 └── tests/
 ```
 
@@ -300,10 +302,10 @@ Final deadline: report, poster and video by ~7 Feb 2027 (presentation the week o
 Add one or two lines per session: date, what was done, what's next.
 
 - **2026-10-24** — Created this context file and the repo skeleton, `basestation/config.yaml`, `.gitignore`.
-- **2026-11-06** — Dataset EDA of Capture-24 and GOTOV vs UCI-HAR (`notebooks/Developing stronger movement classifier/`). Neither has a gyroscope; GOTOV's real rate is 85.7 Hz and is kept as a fair test.
+- **2026-11-06** — Dataset EDA of Capture-24 and GOTOV vs UCI-HAR (`notebooks/adl/Developing stronger movement classifier/`). Neither has a gyroscope; GOTOV's real rate is 85.7 Hz and is kept as a fair test.
 - **2026-11-10** — Voice check-in pipeline built and tested on a laptop (`basestation/voice/`: faster-whisper, Claude Haiku 5.5 + keyword backup, edge-tts + pyttsx3). Caregiver dashboard built from the PNG (Streamlit), Supabase uploader with offline outbox, Telegram alerts. 97 tests pass (LLM 41/41). Pushed to the private GitHub repo.
 - **2026-11-11** — Wrote `docs/SilverGuard_Progress_Update.docx` for the team. Rewrote this file to match: watch with its own speaker + mic, Railway server, detection on the watch (firmware v0.4), roadmap phases A–F. Next: own recordings, agree the watch ↔ server format, choose cloud STT, start the Railway server.
 - **2026-11-20** — Team agreed to drop Railway and Supabase: server moves to **Google Cloud Run**, data to **Firestore (Firebase)**. Updated this file (decision only; code still uses Supabase). Next: create the Firebase project, port `sync/uploader.py` and `dashboard/data.py` to Firestore, HTTPS on the watch.
 - **2026-12-02** — Updated this file: Supabase is **no longer used**; data is Firestore (Firebase), server is Google Cloud Run (first version `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py`). Leftover Supabase code is legacy. Next: port `sync/uploader.py`, `dashboard/data.py` and the server's logging to Firestore.
 - **2026-12-02 (later)** — Brought this file up to date with the hardware and firmware: the watch is the Waveshare ESP32-S3 (QMI8658, ES8311 + ES7210), current sketch `firmware/Esp32Watch_NewModel/` (accel-only 3-stage fall pipeline, 30 s activity model, calibration), speaker and mic working, the laptop bridge is how it runs today, ingest service live. Updated §1, §2, §3, §5, §10, §12. Next: own recordings on the watch.
-- **2026-12-06** — Gyro study concluded (`notebooks/testing for gyro/`, README there): stay accelerometer-only; the gyro adds ~10% fewer false alarms on FallAllD only. Next: real false alarms per day on Capture-24 (current pipeline), physics features (downward speed, stillness after impact), own recordings.
+- **2026-12-06** — Gyro study concluded (`notebooks/fall/testing for gyro/`, README there): stay accelerometer-only; the gyro adds ~10% fewer false alarms on FallAllD only. Next: real false alarms per day on Capture-24 (current pipeline), physics features (downward speed, stillness after impact), own recordings.

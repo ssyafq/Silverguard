@@ -1,7 +1,7 @@
 // Window features, written to match the Python training code exactly:
-//   fall: notebooks/fall model/fad_utils.py  make_features()  -> the 8 accelerometer-magnitude features
-//         (accelerometer only: notebooks/falling-DL/stage2_accel_only.ipynb, stage3_on_device_pipeline.ipynb)
-//   HAR:  notebooks/Model based of UCI DataSet/features.py  mag_features()  (5 features)
+//   fall: notebooks/fall/fall model/fad_utils.py  make_features()  -> the 8 accelerometer-magnitude features
+//         (accelerometer only: notebooks/fall/falling-DL/stage2_accel_only.ipynb, stage3_on_device_pipeline.ipynb)
+//   HAR:  notebooks/adl/Model based of UCI DataSet/features.py  mag_features()  (5 features)
 // std is the POPULATION std (divide by n), like numpy's .std().
 #pragma once
 #include <math.h>
