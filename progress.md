@@ -6,7 +6,7 @@ The running record of **what exists in the project, block by block**, and **ever
 - `context.md` = design and decisions (the *why*).
 - `progress.md` = what has actually been built, file by file, and when it changed (the *what*).
 
-Last full review: **2026-11-17** (last change: 2026-12-05)
+Last full review: **2026-11-17** (last change: 2026-12-06)
 
 ---
 
@@ -35,6 +35,9 @@ Last full review: **2026-11-17** (last change: 2026-12-05)
 | 21 | Watch firmware with the new models (Waveshare watch) | Obj 2 | **0.9 on the watch (2026-12-05): streams to Cloud Run → Firestore, confirmed** (200s in the ingest log, `devices/watch-01` live). Self-test all PASS, Wi-Fi OK, mic works | `firmware/Esp32Watch_NewModel/` |
 | 19 | Activity model v2: Capture-24 forest / CNN / XGBoost + HMM, cross-validation, GOTOV + HAR70+ tests, axis alignment, C export | Obj 2 | **Done on datasets; exported to C; not yet on the watch** | `notebooks/still-moving-DL/` |
 | 20 | Fall detector v2: the watch's fall pipeline re-tested by person (Whats-Next 4a), then better models | Obj 2 | **Started 2026-11-27**: Stage 1 done (leave-one-person-out: 91.6% recall, 102 false alarms/h); Stage 2 done (accel only: +5% false alarms, same recall); Stage 3 done (whole pipeline: 88.7% falls, 38.7 false alarms/h; accel only without stage 4 as good); Stages 4–5: XGBoost, CNN, SVM don't beat the forest | `notebooks/falling-DL/` |
+| 22 | Gyro study: does the gyro help the fall model? | Obj 2 | **Done 2026-12-06.** Gyro alone worse (2.7× false alarms); accel + gyro ~10% fewer false alarms after stage 3, FallAllD only → **stay accel-only** | `notebooks/testing for gyro/` |
+| 23 | Fall physics features (descent, impact, stillness) | Obj 2 | **Done 2026-12-06.** Confirmation stage: −38% false alarms on the 7 test people but −2.2 points falls → **fails the pre-set rule, not on the watch**; test people used up | `notebooks/fall physics features/` |
+| 24 | Grid search of the stage 2 model (XGBoost, GPU) | Obj 2 | **Done 2026-12-06.** 96 settings; best −8% on windows, no gain in the pipeline → **no setting adopted** | `notebooks/fall gridsearch/` |
 
 ---
 
@@ -385,7 +388,43 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ---
 
+### Block 22. Gyro study (does the gyro help the fall model?)
+**Folder:** `notebooks/testing for gyro/` · **Status:** done 2026-12-06 · README in the folder
+
+| File | What it does |
+|---|---|
+| `01_match_merge_split.ipynb` | FallAllD (238 Hz) and WEDA-FALL (bursty) to 50 Hz, units checked, accel clipped to ±4 g, merged (3,484 recordings, 38 people, 873 falls), split by person: 7 test people (fold 0) + 4 folds of 31. The two datasets' axes don't line up, so only axis-free features are used. |
+| `02_gyro_vs_accel.ipynb` | Gyro only vs accel only vs both (8 features per sensor, XGBoost on the GPU, CV by person). |
+| `03_full_pipeline.ipynb` | Accel vs accel + gyro through stages 1–3 as events; overlap with stage 3; can the gyro rescue stage 3's lost falls. |
+| `gyro_common.py` | Shared: loading the merged data, windows, magnitude features, GPU XGBoost training (`fit_xgb`, `train_for_fold`, optional settings), stages 1–3 simulator (`candidates`, `stage3_pass`, `event_counts`), `cv_events`, `require_gpu`. Used by blocks 23–24 too. |
+| `person_split.csv`, `results/` | The fixed person split; summary tables. `processed/` (git-ignored) is made by 01. |
+
+**Result:** gyro alone is worse than accel (2.7× the false alarms; 1.3× after the spike). Accel + gyro: about 10% fewer false alarms after stage 3 with no falls lost, but clear only on FallAllD. **Decision: stay accel-only.**
+
+### Block 23. Fall physics features
+**Folder:** `notebooks/fall physics features/` · **Status:** done 2026-12-06 · README in the folder
+
+| File | What it does |
+|---|---|
+| `physics_features.py` | 12 axis-free features per candidate: descent (dip, weightless speed, downward speed and drop with "up" fixed or tracked with the gyro), impact (momentum change), after (stillness), before (activity). Gyro tracking of "up" (du/dt = −ω × u). |
+| `00_three_stages_explained.ipynb` | Plots of the watch's three stages on real recordings and what each stage removes. |
+| `01_physics_features_eda.ipynb` | Physics checks (gyro tracking error 18–27° vs 69–80°; falls from walking 3.2 m/s, 0.8 m) and which features separate the false alarms left after stage 3. |
+| `02_physics_in_pipeline.ipynb` | Confirmation model (XGBoost, GPU) after or instead of stage 3, CV by person, pre-set pass rule. |
+| `03_confirmatory_test.ipynb` | One run on the 7 test people, fixed in advance. |
+
+**Result:** P2 (stillness, impact momentum, gyro-tracked descent) cuts false alarms by ~40% in CV and 38% on the test people, but loses 2.2 points of falls on the test people → **fails the ≤1-point rule; not put on the watch.** The test people are now used up. Also: the artifact "SilverGuard Fall Stages" (claude.ai, private) draws the three stages as a flowchart.
+
+### Block 24. Grid search of the stage 2 model
+**Folder:** `notebooks/fall gridsearch/` · **Status:** done 2026-12-06 · README in the folder
+
+`01_xgb_gridsearch.ipynb`: 96 XGBoost settings on the GPU (5 min), CV by person on the 31 training people; top 5 through stages 1–3. **Best 102 → 94 window false alarms/h, but 43.5 → 43.0 /h in the pipeline (range includes 0) → no setting adopted.** The limit is the information in the 8 accel features, not the model's settings.
+
+**Next for blocks 22–24:** own watch recordings (Phase A) are now the only fair test; then real-life false alarms on Capture-24, training on merged/own data, monotonic constraints for the physics stage.
+
 ## Part C. Change log (newest first)
+
+### 2026-12-06: progress.md overview updated
+- `progress.md`: Part A rows 22–24 and Part B blocks 22–24 (gyro study, physics features, grid search); last-change date.
 
 ### 2026-12-06: Grid search of the stage 2 model (XGBoost, GPU)
 - `notebooks/fall gridsearch/01_xgb_gridsearch.ipynb`: **new**. 96 XGBoost settings (trees, depth, learning rate, min_child_weight), 4-fold CV by person on the 31 training people, then the top 5 through the whole pipeline. Best on windows: 100 trees, depth 6, lr 0.05 (102 → 94 false alarms/h, −8%), but **no gain in the pipeline** (43.5 → 43.0 /h, range −2.0 to +1.2) → **no setting adopted**. Only models under ~1,000 nodes are clearly worse. `README.md`, `.gitignore`, `results/01_*.csv`: **new**.
