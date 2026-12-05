@@ -11,6 +11,7 @@ all three watch stages. Uses the merged FallAllD + WEDA-FALL data and person spl
 | `01_physics_features_eda.ipynb` | Physics checks, then how well each feature separates falls from the remaining false alarms. Nothing trained on the features |
 | `02_physics_in_pipeline.ipynb` | The features as a confirmation model in the watch pipeline, tested as events against a pass rule set before the run |
 | `03_confirmatory_test.ipynb` | One run on the 7 untouched test people, with the pipeline, threshold and pass rule fixed in advance |
+| `04_stacking_cv.ipynb` | Stacking: the confirmation model also gets the stage 2 score (cross-validation only) |
 | `results/01_candidate_features.csv` | Every candidate with its features (training people only) |
 
 ## Findings so far (part 1, 6 Dec 2026)
@@ -51,3 +52,16 @@ Fixed in advance: P2 with the confirmation model keeping 99.5% of falls reaching
 **P2 fails the rule** (loses 4 falls; 1 point allowed). The false-alarm cut repeats on new people (~40%), but the fall
 cost is larger than the threshold promised. No physics stage goes on the watch yet; the test people are used up. Next
 decider: our own watch recordings, with any revised stage fixed in advance.
+
+## Part 4 (6 Dec 2026): stacking, cross-validation only
+
+The confirmation model also gets the stage 2 score (out-of-fold, so no leak).
+
+| | Falls caught | False alarms/h |
+|---|---|---|
+| P0 today | 620/690 | 43.5 |
+| P2 + score (after stage 3) | 615 | 28.1 (−35%), passes the rule in CV by 0.3 points |
+| **P4 + score (instead of stage 3)** | **646** | **41.8 (−4%)**: +3.8 points falls at today's false-alarm rate |
+
+Most promising design: **P4 + score**, replacing the 20° rule with a stacked model. Not confirmed: needs our own
+recordings with a recall-first rule fixed in advance.

@@ -1,0 +1,9 @@
+,P1 + score,P2 + score,P4 + score
+drop_gyro_m,0.0,0.13,0.21
+gyro_after_dps,0.0,0.11,0.09
+impact_dv,0.22,0.09,0.07
+moving_frac,0.48,0.32,0.3
+score,0.16,0.08,0.08
+still_std_g,0.14,0.07,0.05
+turn,0.0,0.0,0.08
+v_down_gyro,0.0,0.2,0.11

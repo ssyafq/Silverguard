@@ -412,6 +412,8 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 | `02_physics_in_pipeline.ipynb` | Confirmation model (XGBoost, GPU) after or instead of stage 3, CV by person, pre-set pass rule. |
 | `03_confirmatory_test.ipynb` | One run on the 7 test people, fixed in advance. |
 
+**Part 4 (stacking, CV only):** giving the confirmation model the stage 2 score makes P4 + score (instead of stage 3) catch 646/690 falls vs today's 620 at about today's false-alarm rate (41.8 vs 43.5 /h); to confirm on own recordings.
+
 **Result:** P2 (stillness, impact momentum, gyro-tracked descent) cuts false alarms by ~40% in CV and 38% on the test people, but loses 2.2 points of falls on the test people → **fails the ≤1-point rule; not put on the watch.** The test people are now used up. Also: the artifact "SilverGuard Fall Stages" (claude.ai, private) draws the three stages as a flowchart.
 
 ### Block 24. Grid search of the stage 2 model
@@ -422,6 +424,9 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 **Next for blocks 22–24:** own watch recordings (Phase A) are now the only fair test; then real-life false alarms on Capture-24, training on merged/own data, monotonic constraints for the physics stage.
 
 ## Part C. Change log (newest first)
+
+### 2026-12-06: Fall physics features, part 4: stacking (CV only)
+- `notebooks/fall physics features/04_stacking_cv.ipynb`: **new**. The confirmation model also gets the out-of-fold stage 2 score (GPU, same setup as part 2). After stage 3, P2 + score: 615/690 falls, 28.1 false alarms/h (−35%), passes the rule in CV by 0.3 points. **Instead of stage 3, P4 + score: 646/690 falls (+3.8 points) at 41.8 /h (−4%, today 43.5)**, the most promising design. CV only; to confirm on own recordings with a recall-first rule. `README.md` part 4, `results/04_*.csv`.
 
 ### 2026-12-06: progress.md overview updated
 - `progress.md`: Part A rows 22–24 and Part B blocks 22–24 (gyro study, physics features, grid search); last-change date.
