@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SilverGuard prototype 1: Glance</title>
+<!-- Prototype 1 of 5: "Glance". The whole screen is the answer to "Is Mum okay?": the page colour,
+     one sentence and one button change with her state. Everything else is folded below.
+     Phone only. Sample data only. The dark bar at the top is NOT part of the product. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+  :root{--ink:#14201B;--ink2:#4D5A54;--line:rgba(20,32,27,.12);--card:rgba(255,255,255,.72)}
+  *{box-sizing:border-box}
+  q{quotes:none}
+  body{margin:0;font:18px/1.45 "Atkinson Hyperlegible",system-ui,sans-serif;color:var(--ink);background:#2A2F2D}
+  :focus-visible{outline:3px solid #1F6FEB;outline-offset:2px}
+  .mock{color:#D9DDDB;font-size:13px;padding:8px 12px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+  .mock b{color:#fff;font-weight:700;width:100%;text-align:center}
+  .mock button{font:inherit;background:none;color:#D9DDDB;border:1px solid #555C59;border-radius:999px;padding:4px 12px;cursor:pointer}
+  .mock button[aria-pressed=true]{background:#fff;color:#14201B}
+
+  .phone{max-width:420px;margin:0 auto;min-height:100vh;transition:background .4s}
+  .s-fine{background:#DDEFE6} .s-alert{background:#F9D9CB} .s-handling{background:#DCE7F3} .s-gone{background:#F6E6B8}
+  .top{display:flex;justify-content:space-between;align-items:center;padding:18px 20px 0;font-size:15px;color:var(--ink2)}
+  .top b{color:var(--ink);font-size:17px}
+  .fresh{display:flex;align-items:center;gap:6px}
+  .fresh i{width:9px;height:9px;border-radius:50%;background:#1E7A5C}
+  .s-gone .fresh i{background:#9A6400}
+
+  .status{padding:40px 22px 28px;text-align:left}
+  .badge{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;margin-bottom:22px;background:#fff}
+  .badge svg{width:40px;height:40px}
+  .status h1{font-size:34px;line-height:1.12;margin:0 0 12px;letter-spacing:-.01em}
+  .status p{margin:0;font-size:19px;color:#2D3A34}
+  .acts{display:grid;gap:10px;margin-top:26px}
+  .btn{font:inherit;font-weight:700;font-size:19px;min-height:60px;border-radius:16px;border:2px solid transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none}
+  .btn.main{background:#14201B;color:#fff}
+  .s-alert .btn.main{background:#A12C0B}
+  .btn.sec{background:#fff;color:var(--ink);border-color:var(--line)}
+  .btn.txt{background:none;color:var(--ink);text-decoration:underline;font-weight:400;min-height:48px}
+  .next{margin-top:18px;font-size:16px;padding:12px 14px;border-radius:12px;background:var(--card)}
+  .next b{font-variant-numeric:tabular-nums}
+
+  .tiles{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:0 16px}
+  .tile{background:var(--card);border-radius:14px;padding:12px 10px;font-size:14px;color:var(--ink2)}
+  .tile b{display:block;font-size:18px;color:var(--ink);margin-top:2px}
+
+  details{margin:10px 16px 0;background:var(--card);border-radius:14px}
+  details summary{list-style:none;cursor:pointer;padding:16px;font-weight:700;display:flex;justify-content:space-between}
+  details summary::after{content:"+";font-size:22px;line-height:1}
+  details[open] summary::after{content:"–"}
+  .inner{padding:0 16px 16px;font-size:16px}
+  .ev{padding:10px 0;border-top:1px solid var(--line)}
+  .ev small{color:var(--ink2);display:block}
+  .ev q{display:block;font-style:italic;margin-top:4px}
+  .bar{display:flex;height:34px;border-radius:8px;overflow:hidden;margin:8px 0 6px}
+  .ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--ink2)}
+  .key{display:flex;gap:14px;font-size:14px;margin-top:10px;flex-wrap:wrap}
+  .key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  .foot{padding:22px 20px 40px;font-size:14px;color:var(--ink2)}
+  #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#14201B;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+</style>
+</head>
+<body>
+<div class="mock" role="group" aria-label="Prototype state switcher (not part of the product)">
+  <b>Prototype 1 · Glance · show the dashboard when:</b>
+  <button data-s="alert">A possible fall</button><button data-s="handling">You're handling it</button>
+  <button data-s="fine">All is well</button><button data-s="gone">Watch stops sending</button>
+</div>
+
+<main class="phone" id="phone">
+  <div class="top"><b>Mdm Lim</b><span class="fresh" id="fresh"></span></div>
+  <section class="status" id="status" aria-live="polite"></section>
+
+  <div class="tiles" aria-label="Today at a glance">
+    <div class="tile">Moving today<b>2 h 50</b>about usual</div>
+    <div class="tile">Last night<b>8 h</b>up 2 times</div>
+    <div class="tile" id="tw">Watch<b>64%</b>on wrist</div>
+  </div>
+
+  <details>
+    <summary>Alerts this week (4)</summary>
+    <div class="inner">
+      <div class="ev"><b>Possible fall</b> <small>Today 2:31 pm · <span id="evs">needs you</span></small><q>No answer, asked twice</q></div>
+      <div class="ev"><b>Possible fall</b> <small>Fri 9:40 pm · false alarm</small><q>"I'm fine, I just sat down too hard." (said in Mandarin)</q></div>
+      <div class="ev"><b>No movement for 52 min</b> <small>Thu 2:15 pm · she was fine</small><q>"I was having a nap."</q></div>
+      <div class="ev"><b>Possible fall</b> <small>Tue 10:08 am · resolved by you</small><q>"My knee hurts, I can't get up."</q><small>Your note: slipped in the bathroom, bruised knee.</small></div>
+    </div>
+  </details>
+  <details>
+    <summary>Her last 24 hours</summary>
+    <div class="inner">
+      <div class="bar" id="bar"></div>
+      <div class="ticks"><span>3 pm</span><span>9 pm</span><span>3 am</span><span>9 am</span><span>now</span></div>
+      <div class="key"><span><i style="background:#2F3C7E"></i>Asleep</span><span><i style="background:#B9D3C8"></i>Resting</span><span><i style="background:#1E7A5C"></i>Moving</span></div>
+    </div>
+  </details>
+  <details>
+    <summary>Who gets alerts</summary>
+    <div class="inner">1. You (Telegram + this page)<br>2. Kevin, if nobody responds in 5 min<br>3. Neighbour #04-12, after 10 min</div>
+  </details>
+  <p class="foot">SilverGuard helps you notice a fall sooner. It is not a medical device and can miss a fall. The microphone only listens for about 15 s after a possible fall.</p>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+const I = {
+  ok:'<svg viewBox="0 0 24 24" fill="none" stroke="#1E7A5C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  warn:'<svg viewBox="0 0 24 24" fill="none" stroke="#A12C0B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v5"/><path d="M12 16.5h.01"/><circle cx="12" cy="12" r="10"/></svg>',
+  hand:'<svg viewBox="0 0 24 24" fill="none" stroke="#2B5A8A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+  off:'<svg viewBox="0 0 24 24" fill="none" stroke="#9A6400" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M12 20h.01"/></svg>',
+  phone:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>'
+};
+let s='alert', cd=225, t=null;
+const fmt=x=>Math.floor(x/60)+':'+String(x%60).padStart(2,'0');
+const call=`<a class="btn main" href="#" onclick="toast('This would phone Mdm Lim.');return false">${I.phone} Call Mdm Lim</a>`;
+const V = {
+  alert:()=>`<div class="badge">${I.warn}</div><h1>Possible fall at 2:31 pm. She didn't answer.</h1>
+    <p>The watch asked twice, in English and Mandarin. She hasn't moved since.</p>
+    <div class="acts">${call}<button class="btn sec" onclick="go('handling')">I'm handling it</button>
+    <button class="btn txt" onclick="go('fine');toast('Marked as a false alarm.')">She's fine, false alarm</button></div>
+    <div class="next" id="next">Kevin will be alerted in <b id="cd">${fmt(cd)}</b> if nobody responds.</div>`,
+  handling:()=>`<div class="badge">${I.hand}</div><h1>You're handling the 2:31 pm fall.</h1>
+    <p>Kevin has been told, so he won't be alerted.</p>
+    <div class="acts">${call}<button class="btn sec" onclick="go('fine');toast('Marked resolved.')">She's safe: mark resolved</button></div>`,
+  fine:()=>`<div class="badge">${I.ok}</div><h1>Mdm Lim is okay.</h1>
+    <p>Resting at home since 1:50 pm, after a walk this morning.</p>
+    <div class="acts"><a class="btn sec" href="#" onclick="toast('This would phone Mdm Lim.');return false">${I.phone} Call Mdm Lim</a></div>`,
+  gone:()=>`<div class="badge">${I.off}</div><h1>Can't see Mdm Lim right now.</h1>
+    <p>Her watch stopped sending at 2:10 pm. Until it's back, <b>falls can't be noticed</b>.</p>
+    <div class="acts">${call}<button class="btn sec" onclick="toast('Is the watch on her wrist? Charged? Is the home Wi-Fi on?')">What can I check?</button></div>`
+};
+function render(){
+  document.getElementById('phone').className='phone s-'+s;
+  document.getElementById('status').innerHTML=V[s]();
+  document.getElementById('fresh').innerHTML = s==='gone' ? '<i></i>No data for 25 min' : '<i></i>Updated 30 s ago';
+  document.getElementById('tw').innerHTML = s==='gone' ? 'Watch<b>?</b>not sending' : 'Watch<b>64%</b>on wrist';
+  document.getElementById('evs').textContent = {alert:'needs you',handling:"you're handling it",fine:'resolved',gone:'needs you'}[s];
+  document.querySelectorAll('.mock button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===s));
+  clearInterval(t);
+  if(s==='alert') t=setInterval(()=>{cd=Math.max(0,cd-1);const e=document.getElementById('cd');
+    if(!cd){clearInterval(t);document.getElementById('next').textContent='Kevin was alerted at 2:36 pm (nobody had responded).';}
+    else if(e) e.textContent=fmt(cd);},1000);
+}
+function go(x){ if(x==='alert') cd=225; s=x; render(); }
+const SEG=[[0.9,'r'],[0.8,'m'],[1.7,'r'],[1,'m'],[3.5,'r'],[8,'s'],[1,'m'],[1.5,'r'],[1.2,'m'],[2.3,'r'],[0.7,'m'],[1.4,'r']];
+const C={s:'#2F3C7E',r:'#B9D3C8',m:'#1E7A5C'}, tot=SEG.reduce((a,b)=>a+b[0],0);
+document.getElementById('bar').innerHTML=SEG.map(([h,k])=>`<div style="width:${h/tot*100}%;background:${C[k]}"></div>`).join('');
+let tt;function toast(m){const e=document.getElementById('toast');e.textContent=m;e.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>e.style.opacity=0,2600);}
+document.querySelectorAll('.mock button').forEach(b=>b.onclick=()=>go(b.dataset.s));
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SilverGuard prototype 3: App with tabs</title>
+<!-- Prototype 3 of 5: "App". Feels like a phone app: four tabs (Home, Day, Alerts, Watch) along the bottom.
+     A fall alert takes over the whole screen like an incoming call, so it can't be missed or scrolled past.
+     Sample data only. The dark bar at the top is NOT part of the product. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700;800&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#F3F4F1;--card:#fff;--ink:#16211D;--ink2:#5B6661;--line:#E2E5E0;--brand:#0F6B57;--soft:#DFF0EA;--alert:#B3260E;--hand:#2B5A8A;--gone:#8A5A00;--sleep:#34428A;--rest:#C5D8D0;--move:#0F6B57}
+  *{box-sizing:border-box}
+  q{quotes:none}
+  body{margin:0;background:#C9CEC9;font:16px/1.5 "Red Hat Text",system-ui,sans-serif;color:var(--ink)}
+  :focus-visible{outline:3px solid #1F6FEB;outline-offset:2px}
+  h1,h2,h3{font-family:"Red Hat Display",sans-serif}
+  .mock{background:#2A2F2D;color:#D9DDDB;font-size:13px;padding:8px 12px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+  .mock b{color:#fff;width:100%;text-align:center;font-weight:600}
+  .mock button{font:inherit;background:none;color:#D9DDDB;border:1px solid #555C59;border-radius:999px;padding:4px 12px;cursor:pointer}
+  .mock button[aria-pressed=true]{background:#fff;color:#16211D}
+
+  .device{position:relative;max-width:400px;height:820px;margin:18px auto;background:var(--bg);border-radius:36px;overflow:hidden;box-shadow:0 0 0 10px #1C1F1E,0 20px 60px rgba(0,0,0,.25)}
+  @media (max-width:440px){.device{margin:0;border-radius:0;box-shadow:none;height:calc(100vh - 70px)}}
+  .scroll{position:absolute;inset:0 0 72px 0;overflow-y:auto;padding:22px 18px 24px}
+  .tabs{position:absolute;left:0;right:0;bottom:0;height:72px;background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr)}
+  .tabs button{font:inherit;font-size:12.5px;font-weight:600;background:none;border:none;color:var(--ink2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer;position:relative}
+  .tabs button[aria-selected=true]{color:var(--brand)}
+  .tabs svg{width:24px;height:24px}
+  .tabs .badge{position:absolute;top:10px;right:calc(50% - 20px);background:var(--alert);color:#fff;font-size:11px;border-radius:999px;padding:0 6px}
+
+  .hello{font-size:14px;color:var(--ink2)} .hello b{color:var(--ink)}
+  h1{font-size:27px;margin:2px 0 16px;font-weight:800;letter-spacing:-.01em}
+  .card{background:var(--card);border-radius:18px;padding:16px;margin-bottom:12px;border:1px solid var(--line)}
+  .card h3{margin:0 0 8px;font-size:16px;font-weight:700}
+  .status{display:flex;gap:14px;align-items:center}
+  .status .ring{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:26px}
+  .status b{display:block;font-size:19px;font-family:"Red Hat Display",sans-serif}
+  .status span{font-size:14.5px;color:var(--ink2)}
+  .quick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+  .qb{font:inherit;font-weight:600;background:var(--card);border:1px solid var(--line);border-radius:16px;min-height:64px;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;color:var(--ink);text-decoration:none}
+  .qb.prim{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .mini{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .mini .card{margin:0} .mini small{color:var(--ink2);display:block;font-size:13.5px} .mini b{font-size:20px;font-family:"Red Hat Display",sans-serif}
+  .pill{display:inline-block;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--soft);color:var(--brand);margin-top:4px}
+  .bar{display:flex;height:40px;border-radius:10px;overflow:hidden}
+  .ticks{display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink2);margin-top:6px}
+  .rng{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+  .rng:first-of-type{border-top:none}
+  .rng b{display:block} .rng small{color:var(--ink2)}
+  .al{padding:12px 0;border-top:1px solid var(--line)} .al:first-of-type{border-top:none}
+  .al small{color:var(--ink2)} .al q{display:block;font-style:italic;margin-top:4px}
+  .row{display:flex;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line)} .row:first-of-type{border-top:none}
+  .row span{color:var(--ink2)}
+  .batt{height:10px;background:#E8EBE6;border-radius:5px;overflow:hidden;margin-top:6px}.batt i{display:block;height:100%;width:64%;background:var(--move)}
+
+  /* full-screen takeover */
+  .take{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;padding:48px 24px 28px;color:#fff}
+  .take.on{display:flex}
+  .take.alert{background:linear-gradient(180deg,#B3260E,#7E1A08)}
+  .take.gone{background:linear-gradient(180deg,#8A5A00,#5C3C00)}
+  .take .k{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+  .take h2{font-size:32px;line-height:1.12;margin:10px 0 12px;font-weight:800}
+  .take p{font-size:17px;opacity:.92;margin:0}
+  .take .steps{margin:20px 0 0;padding:0;list-style:none;font-size:15px;opacity:.9}
+  .take .steps li{padding:6px 0;border-top:1px solid rgba(255,255,255,.18)}
+  .take .grow{flex:1}
+  .take .callbtn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:66px;border-radius:999px;background:#fff;color:#7E1A08;font-weight:700;font-size:20px;text-decoration:none;margin-bottom:10px}
+  .take.gone .callbtn{color:#5C3C00}
+  .take .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .take .two button{font:inherit;font-weight:600;min-height:54px;border-radius:999px;border:1.5px solid rgba(255,255,255,.6);background:transparent;color:#fff;cursor:pointer}
+  .take .esc{text-align:center;font-size:14.5px;margin-top:14px;opacity:.9;font-variant-numeric:tabular-nums}
+  .banner{background:#E8EFF7;border:1px solid #BFD0E3;color:var(--hand);border-radius:14px;padding:12px 14px;margin-bottom:12px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .banner button{font:inherit;font-size:14px;background:var(--hand);color:#fff;border:none;border-radius:999px;padding:8px 12px;cursor:pointer}
+  #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#16211D;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;z-index:9}
+</style>
+</head>
+<body>
+<div class="mock" role="group" aria-label="Prototype state switcher (not part of the product)">
+  <b>Prototype 3 · App · show the dashboard when:</b>
+  <button data-s="alert">A possible fall</button><button data-s="handling">You're handling it</button>
+  <button data-s="fine">All is well</button><button data-s="gone">Watch stops sending</button>
+</div>
+
+<div class="device">
+  <div class="scroll" id="scroll"></div>
+  <nav class="tabs" role="tablist" id="tabs"></nav>
+  <section class="take" id="take" role="alertdialog" aria-modal="true" aria-live="assertive"></section>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+const IC={
+  home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
+  day:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  bell:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>',
+  watch:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 6V2h6v4M9 18v4h6v-4"/></svg>',
+  phone:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>'
+};
+let s='alert', tab='home', cd=225, t=null, dismissed=false;
+const fmt=x=>Math.floor(x/60)+':'+String(x%60).padStart(2,'0');
+const SEG=[[0.9,'r'],[0.8,'m'],[1.7,'r'],[1,'m'],[3.5,'r'],[8,'s'],[1,'m'],[1.5,'r'],[1.2,'m'],[2.3,'r'],[0.7,'m'],[1.4,'r']];
+const COL={s:'var(--sleep)',r:'var(--rest)',m:'var(--move)'},TOT=SEG.reduce((a,b)=>a+b[0],0);
+
+function statusCard(){
+  const m={alert:['#FBE1D8','!','A possible fall needs you','2:31 pm, no answer'],
+    handling:['#E1EAF5','✓',"You're handling it",'Since 2:33 pm · Kevin was told'],
+    fine:['var(--soft)','✓','Mdm Lim is okay','Resting since 1:50 pm'],
+    gone:['#FBF0D3','?',"Can't see her right now",'No data since 2:10 pm']}[s];
+  return `<div class="card status"><div class="ring" style="background:${m[0]}">${m[1]}</div><div><b>${m[2]}</b><span>${m[3]}</span></div></div>`;
+}
+const P={
+  home:()=>`<div class="hello">Sat 6 Dec · <b>${s==='gone'?'last data 2:10 pm':'updated 30 s ago'}</b></div><h1>Mdm Lim</h1>
+    ${s==='handling'?`<div class="banner">You're handling the 2:31 pm fall<button onclick="go('fine');toast('Marked resolved.')">Mark resolved</button></div>`:''}
+    ${(s==='alert'||s==='gone')&&dismissed?`<div class="banner" style="background:#FBE1D8;border-color:#EDB397;color:var(--alert)">${s==='alert'?'A possible fall needs you':'Watch not sending'}<button style="background:var(--alert)" onclick="dismissed=false;render()">Open</button></div>`:''}
+    ${statusCard()}
+    <div class="quick"><a class="qb prim" href="#" onclick="toast('This would phone Mdm Lim.');return false">${IC.phone} Call her</a><button class="qb" onclick="toast('This would send her a voice message to play on the watch.')">Send a message</button></div>
+    <div class="mini">
+      <div class="card"><small>Moving today</small><b>2 h 50</b><br><span class="pill">About usual</span></div>
+      <div class="card"><small>Last night</small><b>8 h sleep</b><br><span class="pill">Up 2×, usual</span></div>
+      <div class="card"><small>Watch battery</small><b>${s==='gone'?'64%?':'64%'}</b><br><span class="pill">${s==='gone'?'Last known':'~20 h left'}</span></div>
+      <div class="card"><small>Alerts this week</small><b>4</b><br><span class="pill">1 open</span></div>
+    </div>`,
+  day:()=>`<h1>Her day</h1>
+    <div class="card"><h3>Last 24 hours</h3><div class="bar">${SEG.map(([h,k])=>`<div style="width:${h/TOT*100}%;background:${COL[k]}"></div>`).join('')}</div>
+      <div class="ticks"><span>3 pm</span><span>9 pm</span><span>3 am</span><span>9 am</span><span>now</span></div></div>
+    <div class="card"><h3>Compared with her usual</h3>
+      <div class="rng"><div><b>Up and moving: 2 h 50</b><small>usual by now: 2 h 10 – 3 h 10</small></div><span class="pill">Usual</span></div>
+      <div class="rng"><div><b>Longest still spell: 1 h 15</b><small>usual: up to 1 h 30</small></div><span class="pill">Usual</span></div>
+      <div class="rng"><div><b>Up at night: 2 times</b><small>usual: 1–2</small></div><span class="pill">Usual</span></div></div>
+    <div class="card"><h3>For the doctor</h3><p style="margin:0 0 10px;color:var(--ink2);font-size:15px">7-day summary of movement, nights and alerts.</p>
+      <button class="qb" style="width:100%" onclick="toast('A one-page PDF would download here.')">Download summary</button></div>`,
+  alerts:()=>`<h1>Alerts</h1><div class="card">
+    <div class="al"><b>Possible fall</b> <small>· Today 2:31 pm · ${{alert:'needs you',handling:'you\'re on it',fine:'resolved',gone:'needs you'}[s]}</small><q>No answer, asked twice</q></div>
+    <div class="al"><b>Possible fall</b> <small>· Fri 9:40 pm · false alarm</small><q>"I'm fine, I just sat down too hard."</q><small>Said in Mandarin: 我没事，只是坐下太用力。</small></div>
+    <div class="al"><b>Still for 52 min</b> <small>· Thu 2:15 pm · fine</small><q>"I was having a nap."</q></div>
+    <div class="al"><b>Possible fall</b> <small>· Tue 10:08 am · resolved</small><q>"My knee hurts, I can't get up."</q><small>Your note: slipped in the bathroom, bruised knee, seen by GP.</small></div></div>`,
+  watch:()=>`<h1>Her watch</h1><div class="card">
+    <div class="row"><b>${s==='gone'?'Not sending':'On her wrist'}</b><span>${s==='gone'?'since 2:10 pm':'30 s ago'}</span></div>
+    <div class="row" style="display:block"><div style="display:flex;justify-content:space-between"><b>Battery 64%</b><span>~20 h left</span></div><div class="batt"><i></i></div></div>
+    <div class="row"><b>Home Wi-Fi</b><span>${s==='gone'?'unknown':'good'}</span></div>
+    <div class="row"><b>Language</b><span>Mandarin, then English</span></div></div>
+    <div class="card"><h3>Who gets alerts</h3><div class="row"><b>1. You</b><span>at once</span></div><div class="row"><b>2. Kevin</b><span>after 5 min</span></div><div class="row"><b>3. Neighbour #04-12</b><span>after 10 min</span></div></div>
+    <p style="font-size:13.5px;color:var(--ink2)">Not a medical device: it can miss a fall. The microphone only listens for about 15 s after a possible fall.</p>`
+};
+function take(){
+  const el=document.getElementById('take');
+  if(dismissed||!(s==='alert'||s==='gone')){el.className='take';el.innerHTML='';return;}
+  el.className='take on '+s;
+  el.innerHTML = s==='alert' ? `<div class="k">SilverGuard · now</div><h2>Mdm Lim may have fallen</h2>
+    <p>2:31 pm. She didn't answer the watch, asked twice in English and Mandarin.</p>
+    <ul class="steps"><li>2:31 pm: hard fall felt</li><li>2:31 pm: "Are you okay?" ×2, no answer</li><li>2:31 pm: you were alerted</li></ul>
+    <div class="grow"></div>
+    <a class="callbtn" href="#" onclick="toast('This would phone Mdm Lim.');return false">${IC.phone} Call Mdm Lim</a>
+    <div class="two"><button onclick="go('handling')">I'm handling it</button><button onclick="go('fine');toast('Marked as a false alarm.')">False alarm</button></div>
+    <div class="esc" id="esc">Kevin will be alerted in <b id="cd">${fmt(cd)}</b></div>
+    <button onclick="dismissed=true;render()" style="font:inherit;background:none;border:none;color:#fff;text-decoration:underline;margin-top:8px;cursor:pointer;opacity:.8">See the app behind this</button>`
+  : `<div class="k">SilverGuard · 2:35 pm</div><h2>We can't see Mdm Lim right now</h2>
+    <p>Her watch stopped sending at 2:10 pm. Falls can't be noticed until it's back.</p>
+    <div class="grow"></div>
+    <a class="callbtn" href="#" onclick="toast('This would phone Mdm Lim.');return false">${IC.phone} Call Mdm Lim</a>
+    <div class="two"><button onclick="toast('Is the watch on her wrist? Charged? Is the home Wi-Fi on?')">What can I check?</button><button onclick="dismissed=true;render()">Later</button></div>`;
+}
+function render(){
+  document.getElementById('scroll').innerHTML=P[tab]();
+  const T=[['home','Home',IC.home],['day','Day',IC.day],['alerts','Alerts',IC.bell],['watch','Watch',IC.watch]];
+  document.getElementById('tabs').innerHTML=T.map(([k,l,i])=>`<button role="tab" aria-selected="${tab===k}" onclick="tab='${k}';render()">${i}${l}${k==='alerts'&&(s==='alert'||s==='handling')?'<span class="badge">1</span>':''}</button>`).join('');
+  take();
+  document.querySelectorAll('.mock button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===s));
+  clearInterval(t);
+  if(s==='alert'&&!dismissed) t=setInterval(()=>{cd=Math.max(0,cd-1);const e=document.getElementById('cd');
+    if(!cd){clearInterval(t);document.getElementById('esc').textContent='Kevin was alerted at 2:36 pm';} else if(e) e.textContent=fmt(cd);},1000);
+}
+function go(x){ if(x==='alert') cd=225; dismissed=false; s=x; tab='home'; render(); }
+let tt;function toast(m){const e=document.getElementById('toast');e.textContent=m;e.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>e.style.opacity=0,2600);}
+document.querySelectorAll('.mock button').forEach(b=>b.onclick=()=>go(b.dataset.s));
+render();
+</script>
+</body>
+</html>
