@@ -12,6 +12,8 @@ all three watch stages. Uses the merged FallAllD + WEDA-FALL data and person spl
 | `02_physics_in_pipeline.ipynb` | The features as a confirmation model in the watch pipeline, tested as events against a pass rule set before the run |
 | `03_confirmatory_test.ipynb` | One run on the 7 untouched test people, with the pipeline, threshold and pass rule fixed in advance |
 | `04_stacking_cv.ipynb` | Stacking: the confirmation model also gets the stage 2 score (cross-validation only) |
+| `05_recall_check.ipynb` | Recall of the latest pipeline (P4 + score) on all 38 people, nested 5-fold CV; where missed falls are lost |
+| `06_capture24_false_alarms.ipynb` | False alarms per day of real wear (Capture-24, 151 people, ~2,500 h) for today's design, P4 + score and P3 + score |
 | `results/01_candidate_features.csv` | Every candidate with its features (training people only) |
 
 ## Findings so far (part 1, 6 Dec 2026)
@@ -65,3 +67,29 @@ The confirmation model also gets the stage 2 score (out-of-fold, so no leak).
 
 Most promising design: **P4 + score**, replacing the 20° rule with a stacked model. Not confirmed: needs our own
 recordings with a recall-first rule fixed in advance.
+
+## Part 5 (6 Dec 2026): recall of the latest pipeline
+
+All 38 people, 5 folds by person, stage 2 + confirmation model + both thresholds from the other folds only.
+
+| | Falls caught | Recall (95% range) | False alarms/h |
+|---|---|---|---|
+| Today (stages 1–3) | 785/873 | 89.9% (86.7–93.0%) | 44.8 |
+| **P4 + score** | **809/873** | **92.7% (89.1–95.6%)** | 46.2 |
+
+Paired: recall **+2.7 points (+1.2 to +4.1)**, real (FallAllD +4.4, WEDA +0.3); false alarms +1.4 /h, not clear.
+Missed falls lost at: stage 1 (impact under 2.5 g) 19, stage 2 20, lockout 16, confirmation 9.
+
+## Part 6 (6 Dec 2026): false alarms in real life (Capture-24)
+
+151 people, ~2,500 h of normal wear, no falls; models trained on the 38 fall-dataset people.
+
+| | Recall (fall datasets) | False alarms per 24 h of real wear |
+|---|---|---|
+| Today's design | 89.9% | **236** |
+| P4 + score | 92.7% | 50 (not trustworthy: Capture-24 has no gyro) |
+| P3 + score (accel only) | 92.7% | **233** |
+
+Real wrists pass 2.5 g ~26 times an hour; most false alarms come during light and vigorous activity (~30 /h), few in
+sleep (<1 /h). **Not usable as is.** Next: train with Capture-24 negatives (hard-negative mining), use a longer
+after-fall stillness check, set a false-alarm target first.

@@ -1,0 +1,65 @@
+rec,person,dataset,activity,lost at,peak_g
+234,FAD-01,FallAllD,FAD-A134,stage 2,3.83
+424,FAD-02,FallAllD,FAD-A103,stage 1 (impact under 2.5 g),2.23
+429,FAD-02,FallAllD,FAD-A107,stage 1 (impact under 2.5 g),2.27
+431,FAD-02,FallAllD,FAD-A108,confirmation,3.79
+432,FAD-02,FallAllD,FAD-A108,stage 2,2.82
+435,FAD-02,FallAllD,FAD-A110,stage 1 (impact under 2.5 g),2.49
+458,FAD-02,FallAllD,FAD-A126,stage 2,3.41
+461,FAD-02,FallAllD,FAD-A127,stage 2,3.48
+469,FAD-02,FallAllD,FAD-A131,stage 2,2.54
+474,FAD-02,FallAllD,FAD-A135,stage 2,3.69
+671,FAD-03,FallAllD,FAD-A108,lockout (earlier candidate),3.31
+704,FAD-03,FallAllD,FAD-A128,confirmation,3.18
+708,FAD-03,FallAllD,FAD-A130,stage 2,2.73
+715,FAD-03,FallAllD,FAD-A135,stage 2,2.65
+996,FAD-05,FallAllD,FAD-A105,stage 1 (impact under 2.5 g),2.45
+999,FAD-05,FallAllD,FAD-A107,stage 1 (impact under 2.5 g),2.29
+1005,FAD-05,FallAllD,FAD-A109,stage 1 (impact under 2.5 g),2.43
+1007,FAD-05,FallAllD,FAD-A111,stage 2,2.59
+1008,FAD-05,FallAllD,FAD-A113,stage 1 (impact under 2.5 g),2.42
+1011,FAD-05,FallAllD,FAD-A114,stage 2,3.13
+1017,FAD-05,FallAllD,FAD-A119,stage 1 (impact under 2.5 g),2.32
+1018,FAD-05,FallAllD,FAD-A120,stage 2,3.25
+1024,FAD-05,FallAllD,FAD-A124,stage 2,4.22
+1031,FAD-05,FallAllD,FAD-A127,stage 1 (impact under 2.5 g),2.09
+1032,FAD-05,FallAllD,FAD-A127,confirmation,4.85
+1034,FAD-05,FallAllD,FAD-A129,stage 2,2.53
+1035,FAD-05,FallAllD,FAD-A130,stage 2,2.82
+1254,FAD-06,FallAllD,FAD-A126,lockout (earlier candidate),5.71
+1259,FAD-06,FallAllD,FAD-A127,stage 1 (impact under 2.5 g),2.5
+1263,FAD-06,FallAllD,FAD-A128,confirmation,4.18
+1274,FAD-06,FallAllD,FAD-A135,confirmation,5.04
+1456,FAD-09,FallAllD,FAD-A112,stage 1 (impact under 2.5 g),2.34
+1467,FAD-09,FallAllD,FAD-A120,confirmation,4.68
+1478,FAD-09,FallAllD,FAD-A125,lockout (earlier candidate),4.52
+2280,FAD-14,FallAllD,FAD-A105,stage 2,3.17
+2292,FAD-14,FallAllD,FAD-A109,stage 1 (impact under 2.5 g),2.35
+2455,FAD-15,FallAllD,FAD-A104,lockout (earlier candidate),4.55
+2497,FAD-15,FallAllD,FAD-A127,stage 1 (impact under 2.5 g),2.46
+2499,FAD-15,FallAllD,FAD-A127,stage 2,2.94
+3170,WEDA-13,WEDA,WEDA-F01,lockout (earlier candidate),5.59
+3229,WEDA-04,WEDA,WEDA-F03,lockout (earlier candidate),4.53
+3230,WEDA-05,WEDA,WEDA-F03,confirmation,6.85
+3258,WEDA-14,WEDA,WEDA-F03,lockout (earlier candidate),3.75
+3265,WEDA-02,WEDA,WEDA-F04,lockout (earlier candidate),6.1
+3282,WEDA-08,WEDA,WEDA-F04,stage 2,4.77
+3291,WEDA-11,WEDA,WEDA-F04,lockout (earlier candidate),5.65
+3296,WEDA-13,WEDA,WEDA-F04,lockout (earlier candidate),5.26
+3313,WEDA-04,WEDA,WEDA-F05,confirmation,3.78
+3321,WEDA-07,WEDA,WEDA-F05,stage 2,2.7
+3333,WEDA-11,WEDA,WEDA-F05,stage 1 (impact under 2.5 g),1.83
+3342,WEDA-14,WEDA,WEDA-F05,stage 1 (impact under 2.5 g),2.16
+3344,WEDA-01,WEDA,WEDA-F06,stage 1 (impact under 2.5 g),2.44
+3353,WEDA-04,WEDA,WEDA-F06,stage 1 (impact under 2.5 g),2.42
+3382,WEDA-13,WEDA,WEDA-F06,lockout (earlier candidate),4.62
+3422,WEDA-13,WEDA,WEDA-F07,lockout (earlier candidate),6.91
+3442,WEDA-04,WEDA,WEDA-F08,confirmation,4.56
+3443,WEDA-04,WEDA,WEDA-F08,stage 1 (impact under 2.5 g),2.35
+3452,WEDA-07,WEDA,WEDA-F08,stage 2,2.56
+3476,WEDA-13,WEDA,WEDA-F08,lockout (earlier candidate),4.31
+3477,WEDA-13,WEDA,WEDA-F08,lockout (earlier candidate),3.64
+3478,WEDA-13,WEDA,WEDA-F08,lockout (earlier candidate),4.93
+3479,WEDA-13,WEDA,WEDA-F08,lockout (earlier candidate),5.7
+3482,WEDA-14,WEDA,WEDA-F08,stage 1 (impact under 2.5 g),2.08
+3483,WEDA-14,WEDA,WEDA-F08,stage 2,2.5

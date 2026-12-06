@@ -1,0 +1,4 @@
+pipeline,false alarms,per hour,per 24 h of wear,people with none,per person-day: median,worst person (per day),"falls caught (38 people, CV)",recall,"false alarms/h, scripted daily activities"
+today's design,24644,9.82,235.67,0%,182.01,1085.9,785/873,89.9%,44.8
+P4 + score,5261,2.096,50.31,0%,40.53,226.3,809/873,92.7%,46.2
+P3 + score,24315,9.688,232.52,0%,181.46,890.9,809/873,92.7%,46.9
