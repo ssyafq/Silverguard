@@ -41,11 +41,21 @@
   .dot{width:9px;height:9px;border-radius:50%;background:var(--move);box-shadow:0 0 0 3px #D3EBE3}
   .dot.off{background:#C08A1E;box-shadow:0 0 0 3px #F6E3B5}
 
-  .layout{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:18px;align-items:start}
+  .layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.5fr) minmax(0,1.05fr);gap:18px;align-items:start}
   .col{display:grid;gap:18px;min-width:0}
   .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px 22px}
   .card h2{font-size:17px;margin:0 0 4px;font-weight:600}
   .card .hint{font-size:14px;color:var(--ink2);margin:0 0 14px}
+  details.widget{padding:0;overflow:hidden}
+  details.widget>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px;padding:14px 20px;font-weight:600;font-size:17px}
+  details.widget>summary::-webkit-details-marker{display:none}
+  .widget-meta{font-size:13.5px;font-weight:500;color:var(--ink2);text-align:right}
+  .widget-chevron{flex:none;width:26px;height:26px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;color:var(--ink2);font-size:18px;line-height:1}
+  .widget-chevron::before{content:"+"}
+  details.widget[open]>summary{border-bottom:1px solid var(--line);margin-bottom:18px}
+  details.widget[open] .widget-chevron::before{content:"−"}
+  .widget-content{padding:0 20px 20px}
+  details.widget:focus-within>summary{outline:3px solid #1F6FEB;outline-offset:-3px}
 
   /* ── hero status ── */
   .hero{border-radius:18px;padding:24px 24px 22px;border:1px solid}
@@ -186,6 +196,9 @@
     .hero{padding:20px 18px}
     .hero h2{font-size:24px}
     .card{padding:18px 16px}
+    details.widget>summary{padding:14px 16px}
+    .widget-content{padding:0 16px 16px}
+    .widget-meta{display:none}
     .fresh .long{display:none}
     .techgrid{grid-template-columns:1fr 1fr}
     .row{grid-template-columns:minmax(0,1fr) auto}
@@ -216,9 +229,9 @@
   <div class="layout">
     <!-- ───────── main column ───────── -->
     <div class="col">
-      <section class="hero" id="hero" aria-live="polite"></section>
-
-      <section class="card" aria-labelledby="h-today">
+      <details class="card widget">
+        <summary><span>Today at a glance</span><span class="widget-meta">Activity and sleep</span><span class="widget-chevron" aria-hidden="true"></span></summary>
+        <div class="widget-content">
         <h2 id="h-today">Today, compared with her usual</h2>
         <p class="hint">"Usual" is Mdm Lim's own range over the last 4 weeks, at this time of day. It isn't a target.</p>
         <div class="rows">
@@ -248,10 +261,13 @@
           </div>
           <p class="note">Night-time trips out of bed are worth mentioning to her doctor if they become more frequent: falls happen more often at night.</p>
         </div>
-      </section>
+        </div>
+      </details>
 
-      <section class="card" aria-labelledby="h-tl">
-        <h2 id="h-tl">The last 24 hours</h2>
+      <details class="card widget">
+        <summary><span>The last 24 hours</span><span class="widget-meta">Movement timeline</span><span class="widget-chevron" aria-hidden="true"></span></summary>
+        <div class="widget-content">
+        <h2 id="h-tl">Activity timeline</h2>
         <p class="hint">Worked out by the watch every 30 seconds from how her wrist moves.</p>
         <div class="tl" id="tl"><div class="bar" id="tlbar"></div></div>
         <div class="ticks"><span>3 pm</span><span>7 pm</span><span>11 pm</span><span>3 am</span><span>7 am</span><span>11 am</span><span>Now</span></div>
@@ -266,16 +282,22 @@
           <div>Resting / sitting<b>11 h 10 min</b></div>
           <div>Asleep<b>7 h 48 min</b></div>
         </div>
-      </section>
+        </div>
+      </details>
 
-      <section class="card" aria-labelledby="h-ev">
+      <details class="card widget">
+        <summary><span>Alert history</span><span class="widget-meta">4 events this week</span><span class="widget-chevron" aria-hidden="true"></span></summary>
+        <div class="widget-content">
         <h2 id="h-ev">Alerts this week</h2>
         <p class="hint">Every possible fall the watch noticed, what Mdm Lim said, and how it ended.</p>
         <div id="events"></div>
-      </section>
+        </div>
+      </details>
 
-      <section class="card" aria-labelledby="h-week">
-        <h2 id="h-week">This week, for doctor visits</h2>
+      <details class="card widget">
+        <summary><span>Weekly summary</span><span class="widget-meta">For doctor visits</span><span class="widget-chevron" aria-hidden="true"></span></summary>
+        <div class="widget-content">
+        <h2 id="h-week">Movement this week</h2>
         <p class="hint">Time up and moving each day. The shaded band is her usual range.</p>
         <div class="week" id="week"></div>
         <div class="days" id="days"></div>
@@ -284,17 +306,25 @@
           <span><span style="display:inline-block;width:14px;height:4px;background:var(--event);vertical-align:middle;border-radius:2px"></span>&nbsp; Day with a fall alert &nbsp;·&nbsp; Today is still going</span>
           <button class="btn sec" style="flex:none;min-height:44px;font-size:15px" onclick="toast('A one-page summary for the doctor would download here.')">Download summary for the doctor</button>
         </div>
-      </section>
+        </div>
+      </details>
     </div>
 
-    <!-- ───────── side column ───────── -->
+    <!-- ───────── middle column: main alert ───────── -->
+    <div class="col">
+      <section class="hero" id="hero" aria-live="polite"></section>
+    </div>
+
+    <!-- ───────── right column: watch and care details ───────── -->
     <div class="col">
       <section class="card side-watch" aria-labelledby="h-watch">
         <h2 id="h-watch" style="margin-bottom:10px">Her watch</h2>
         <div id="watch"></div>
       </section>
 
-      <section class="card" aria-labelledby="h-people">
+      <details class="card widget">
+        <summary><span>Care circle</span><span class="widget-meta">3 people</span><span class="widget-chevron" aria-hidden="true"></span></summary>
+        <div class="widget-content">
         <h2 id="h-people" style="margin-bottom:4px">Who gets alerts</h2>
         <p class="hint">In this order. If nobody responds in 5 minutes, the next person is told.</p>
         <div class="people">
@@ -302,12 +332,16 @@
           <div class="person"><div class="av">K</div><div><b>Kevin (son)</b><span>Telegram, after 5 min</span></div></div>
           <div class="person"><div class="av">N</div><div><b>Neighbour, #04-12</b><span>Phone call, after 10 min</span></div></div>
         </div>
-      </section>
+        </div>
+      </details>
 
-      <section class="card honest">
+      <details class="card widget honest">
+        <summary><span>About SilverGuard</span><span class="widget-meta">How it works</span><span class="widget-chevron" aria-hidden="true"></span></summary>
+        <div class="widget-content">
         <p><b style="color:var(--ink)">What SilverGuard can and can't do.</b> It helps you notice a fall sooner. It is <b style="color:var(--ink)">not a medical device</b>: it can miss a fall, and it sometimes alerts when she has only sat down hard.</p>
         <p>The watch's microphone only listens for about 15 seconds after a possible fall, to hear her answer. It is never on otherwise.</p>
-      </section>
+        </div>
+      </details>
 
       <section class="card">
         <details class="techall">
