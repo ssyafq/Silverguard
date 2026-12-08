@@ -15,6 +15,9 @@ all three watch stages. Uses the merged FallAllD + WEDA-FALL data and person spl
 | `05_recall_check.ipynb` | Recall of the latest pipeline (P4 + score) on all 38 people, nested 5-fold CV; where missed falls are lost |
 | `06_capture24_false_alarms.ipynb` | False alarms per day of real wear (Capture-24, 151 people, ~2,500 h) for today's design, P4 + score and P3 + score |
 | `results/01_candidate_features.csv` | Every candidate with its features (training people only) |
+| `capture24.py` | Capture-24 for the fall pipeline: loads it, describes every spike past 2.5 g once, replays the watch's lockout for any stage 2 model |
+| `07_capture24_hard_negatives.ipynb` | Capture-24 added to training as "not a fall" (2- and 3-class stage 2), false alarms per day on held-out Capture-24 people |
+| `08_longer_after_window.ipynb` | Stillness checked until 5, 8, 10 s after the spike (and a 15–30 s what-if on Capture-24); recall vs false alarms per day |
 
 ## Findings so far (part 1, 6 Dec 2026)
 
@@ -93,3 +96,36 @@ Missed falls lost at: stage 1 (impact under 2.5 g) 19, stage 2 20, lockout 16, c
 Real wrists pass 2.5 g ~26 times an hour; most false alarms come during light and vigorous activity (~30 /h), few in
 sleep (<1 /h). **Not usable as is.** Next: train with Capture-24 negatives (hard-negative mining), use a longer
 after-fall stillness check, set a false-alarm target first.
+
+## Part 7 (8 Dec 2026): training with Capture-24 as "not a fall"
+
+Capture-24 people split into the same 5 folds as the fall people; every number from people the model never saw. Fall
+data filtered at 20 Hz like Capture-24; confirmation accel-only (P3 + score) because Capture-24 has no gyro.
+
+| P3 + score | Recall | Capture-24 false alarms per day | vs A (95%) |
+|---|---|---|---|
+| A: fall data only | 92.1% | 215.6 | |
+| B: + Capture-24 in stage 2 | 92.9% | 203.1 | −12.5 (−18.7 to −6.9) |
+| C: + Capture-24 in stage 2 and confirmation | 93.1% | 213.0 | −2.6 (−11.1 to +6.3) |
+| **D: as C, 3-class stage 2 (fall / active / other)** | **93.6%** | **195.5** | **−20.1 (−27.2 to −13.1)** |
+
+D wins by the pre-set rule (no recall cost) but removes only ~9%: **~196 false alarms a day is still not usable.** At 90% /
+99% of falls kept, real-life arm spikes look like falls in a 2.5 s window plus 3 s after; more negatives can't fix what
+the inputs don't show. Next: stillness / lying 10–30 s after the spike, the 30 s activity level as context, a false-alarm
+target first. Datasets still distinguishable (AUC 0.83, filter or not).
+
+## Part 8 (8 Dec 2026): a longer look after the spike
+
+Base: part 7's D. Only the stillness window changes (+1.5 s to +T s); each comparison on the same candidates.
+
+| Stillness until | Recall vs 3 s | Capture-24 false alarms per day vs 3 s |
+|---|---|---|
+| 5 s | +0.1 points | 186 → 168 (−10%, passes the rule) |
+| 8 s | 0.0 | 184 → 211 (+15%) |
+| 10 s | +0.5 | 183 → 235 (+28%) |
+| 15–30 s (what-if rule, falls not measurable) | ? | 235 → ~200 |
+
+**Doesn't help on these datasets, because their volunteers get up:** 9% of falls are moving 1.5–3 s after the impact,
+30% at 5–8 s. Keeping 99% of falls then lets real arm movement through. The idea needs falls where the person stays down
+(our own recordings). Also: the strict 99% confirmation rule costs a lot (out-of-fold picture: ~69 per day at 90% recall
+vs 187 under the rule); 1 per day is not reached at any recall.

@@ -1,17 +1,17 @@
 // silverguard_stream.h: the watch's streaming code (Wi-Fi → Cloud Run → Firestore).
 //
 // WHAT THIS FILE DOES
-//   Sends the watch's activity CHANGES (still ↔ moving), confirmed falls and a once-a-minute
-//   heartbeat to the SilverGuard ingest service (streaming/server/main.py) over HTTPS.
-//   It is a drop-in: copy this file + your stream_config.h next to a sketch and call 3 functions:
+//   Sends the watch's 30 s ACTIVITY LEVEL changes (sleep / sedentary / light / mvpa, from the
+//   XGBoost + HMM model), confirmed falls and a once-a-minute heartbeat to the SilverGuard ingest
+//   service (streaming/server/main.py) over HTTPS. Call 3 functions:
 //
 //     setup():          sgstream::begin();
-//     runModels():      sgstream::onHar(har);                           // every HAR result (0 still, 1 moving)
+//     reportActivity(): sgstream::onLevel(label, trusted);              // every 30 s result
 //     confirmPending(): sgstream::sendFall(pend_score, pend_peak, turn); // only when a fall is confirmed
 //
-//   Identical copies live in streaming/firmware/stream_demo/, streaming/firmware/watch_streaming/
-//   and firmware/Esp32Watch_NewModel/ (Arduino needs it in the sketch's own folder). Edit one,
-//   copy it to the others.
+//   THIS COPY DIFFERS from the ones in streaming/firmware/stream_demo/, streaming/firmware/watch_streaming/
+//   and firmware/Esp32Watch_NewModel/: those still send still/moving (onHar). Since 2026-12-07 this
+//   sketch sends the 30 s levels instead; the ingest server accepts both.
 //
 //   Two optional switches, #define'd in the sketch BEFORE including this file:
 //     STREAM_SKETCH_WIFI   the sketch starts Wi-Fi itself (e.g. for its own laptop link): begin()
@@ -21,8 +21,8 @@
 //                          on core 1). Left out: no core preference, as on the one-core ESP32-C3.
 //
 // HOW IT WORKS (see streaming/README.md)
-//   - onHar() debounces: a new class must hold for STREAM_CONFIRM_WINDOWS results in a row before
-//     it counts as a change, so flicker near the still/moving boundary sends nothing.
+//   - onLevel() queues a message only when the level (or its "trusted" flag) changes. No extra
+//     debounce: each result already covers 30 s and the HMM smooths it.
 //   - All networking runs in its own FreeRTOS task. loop() only drops messages into a queue and
 //     never waits on Wi-Fi or TLS, so the 50 Hz sampling and fall detection are not stalled.
 //   - Messages wait in the queue while Wi-Fi is down and go out in order once it is back.
@@ -37,9 +37,6 @@
 #include <HTTPClient.h>
 #include "stream_config.h"
 
-#ifndef STREAM_CONFIRM_WINDOWS
-#define STREAM_CONFIRM_WINDOWS 6          // 6 x 0.5 s = 3 s of the same class before it is a change
-#endif
 #ifndef STREAM_HEARTBEAT_MS
 #define STREAM_HEARTBEAT_MS    60000      // 1 heartbeat a minute
 #endif
@@ -47,7 +44,7 @@
 #define STREAM_QUEUE_LEN       32
 #endif
 #ifndef STREAM_DETECTOR
-#define STREAM_DETECTOR        "har_v0.5"
+#define STREAM_DETECTOR        "sg_xgb_hmm_30s"
 #endif
 #ifndef STREAM_FALL_DETECTOR
 #define STREAM_FALL_DETECTOR   "fall_rf30_v0.5"
@@ -65,21 +62,25 @@ enum MsgType : uint8_t { MSG_ACTIVITY, MSG_FALL, MSG_HEARTBEAT };
 
 struct Msg {
   MsgType  type;
-  int8_t   state;          // 0 still, 1 moving, -1 unknown
+  int8_t   state;          // activity level 0-3 (STATE_NAME), -1 unknown
+  int8_t   trusted;        // 1 = watch calibrated + axes set, 0 = not yet, -1 = no level yet
   float    confidence, peak_g, turn_deg;
   uint32_t seq, uptime_ms;
 };
 
-static const char* const STATE_NAME[2] = {"still", "moving"};
+// The activity model's classes (SG_CLASS_NAMES order), short names the server and dashboard know.
+static const int         N_LEVELS = 4;
+static const char* const STATE_NAME[N_LEVELS] = {"sleep", "sedentary", "light", "mvpa"};
 
 static QueueHandle_t   q            = nullptr;
 static char            boot_id[9]   = "00000000";
 static uint32_t        next_seq     = 0;
 static portMUX_TYPE    seq_mux      = portMUX_INITIALIZER_UNLOCKED;
-static volatile int8_t sent_state   = -1;   // last state queued (shared with the network task)
-static int8_t          cand_state   = -1;   // debounce, loop task only
-static int             cand_count   = 0;
+static volatile int8_t sent_state   = -1;   // last level queued (shared with the network task)
+static volatile int8_t sent_trusted = -1;   // its trusted flag
 static volatile uint32_t sent_ok    = 0, send_fail = 0, dropped = 0;
+static volatile bool   held         = false;  // hold(true): queue but don't send (frees the TLS for another connection)
+static volatile bool   parked       = false;  // the network task has seen "held" and closed its TLS connection
 
 #if STREAM_LOG
 #define SG_LOG(...) Serial.printf(__VA_ARGS__)
@@ -96,8 +97,8 @@ static uint32_t takeSeq() {
 
 // Queue a message. If the queue is full (long Wi-Fi outage) the OLDEST message is dropped:
 // heartbeats are never queued while anything is waiting, so the queue only fills with changes.
-static void enqueue(Msg m) {
-  if (!q) return;
+static uint32_t enqueue(Msg m) {
+  if (!q) return 0;
   m.seq = takeSeq();
   m.uptime_ms = millis();
   if (xQueueSend(q, &m, 0) != pdTRUE) {
@@ -106,6 +107,7 @@ static void enqueue(Msg m) {
     dropped++;
     xQueueSend(q, &m, 0);
   }
+  return m.seq;
 }
 
 static int buildJson(const Msg& m, char* out, size_t n) {
@@ -113,8 +115,10 @@ static int buildJson(const Msg& m, char* out, size_t n) {
   int len = snprintf(out, n,
       "{\"device_id\":\"%s\",\"type\":\"%s\",\"boot_id\":\"%s\",\"seq\":%lu,\"uptime_ms\":%lu",
       STREAM_DEVICE_ID, type, boot_id, (unsigned long)m.seq, (unsigned long)m.uptime_ms);
-  if (m.state >= 0)
+  if (m.state >= 0 && m.state < N_LEVELS)
     len += snprintf(out + len, n - len, ",\"state\":\"%s\"", STATE_NAME[m.state]);
+  if (m.trusted >= 0 && m.type != MSG_FALL)
+    len += snprintf(out + len, n - len, ",\"trusted\":%s", m.trusted ? "true" : "false");
   if (m.type == MSG_ACTIVITY)
     len += snprintf(out + len, n - len, ",\"detector\":\"%s\"", STREAM_DETECTOR);
   if (m.type == MSG_FALL)
@@ -187,10 +191,17 @@ static void netTask(void*) {
     if (millis() - last_hb >= STREAM_HEARTBEAT_MS) {
       last_hb = millis();
       if (uxQueueMessagesWaiting(q) == 0) {
-        Msg hb = {MSG_HEARTBEAT, sent_state, 0, 0, 0, 0, 0};
+        Msg hb = {MSG_HEARTBEAT, sent_state, sent_trusted, 0, 0, 0, 0, 0};
         enqueue(hb);
       }
     }
+
+    if (held) {                                // the sketch needs the memory for its own HTTPS (voice check-in)
+      if (!parked) { tls.stop(); parked = true; }   // free this connection's TLS buffers until released
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+    parked = false;
 
     Msg m;
     if (!up || xQueuePeek(q, &m, pdMS_TO_TICKS(500)) != pdTRUE) {
@@ -231,26 +242,42 @@ inline void begin() {
   SG_LOG("# stream: device %s, boot %s, posting to %s\n", STREAM_DEVICE_ID, boot_id, STREAM_URL);
 }
 
-// Call with every HAR result (0 = still, 1 = moving). Queues only debounced changes.
-inline void onHar(int har) {
-  if (har < 0 || har > 1) return;
-  if (har == sent_state) { cand_count = 0; cand_state = -1; return; }
-  if (har != cand_state) { cand_state = har; cand_count = 1; }
-  else cand_count++;
-  if (cand_count >= STREAM_CONFIRM_WINDOWS) {
-    sent_state = har;
-    cand_count = 0; cand_state = -1;
-    Msg m = {MSG_ACTIVITY, (int8_t)har, 0, 0, 0, 0, 0};
-    enqueue(m);
-    SG_LOG("# stream: activity -> %s\n", STATE_NAME[har]);
-  }
+// Call with every 30 s activity result: the level as the watch SHOWS it (0 sleep, 1 sedentary,
+// 2 light, 3 mvpa; sleep is already folded into sedentary while SHOW_SLEEP is 0) and whether the
+// watch is set up (activityTrusted()). Queues a message only when either one changes.
+inline void onLevel(int level, bool trusted) {
+  if (level < 0 || level >= N_LEVELS) return;
+  int8_t t = trusted ? 1 : 0;
+  if (level == sent_state && t == sent_trusted) return;
+  sent_state = (int8_t)level;
+  sent_trusted = t;
+  Msg m = {MSG_ACTIVITY, (int8_t)level, t, 0, 0, 0, 0, 0};
+  enqueue(m);
+  SG_LOG("# stream: activity level -> %s%s\n", STATE_NAME[level], trusted ? "" : " (not trusted yet)");
 }
 
 // Call once per CONFIRMED fall. Sent straight away (no debounce).
-inline void sendFall(float score, float peak_g, float turn_deg) {
-  Msg m = {MSG_FALL, sent_state, score, peak_g, turn_deg, 0, 0};
-  enqueue(m);
-  SG_LOG("# stream: fall queued (score %.2f)\n", score);
+// Writes the fall's Firestore id (events/{boot_id}-{seq}, as the ingest service names it) into
+// event_id (at least 32 bytes), so the voice check-in can add its result to the same document.
+inline void sendFall(float score, float peak_g, float turn_deg, char* event_id = nullptr) {
+  Msg m = {MSG_FALL, sent_state, -1, score, peak_g, turn_deg, 0, 0};
+  uint32_t seq = enqueue(m);
+  if (event_id) snprintf(event_id, 32, "%s-%lu", boot_id, (unsigned long)seq);
+  SG_LOG("# stream: fall queued (score %.2f, events/%s-%lu)\n", score, boot_id, (unsigned long)seq);
+}
+
+// Nothing waiting to be sent (a message stays in the queue until its POST has finished).
+inline bool idle() { return !q || uxQueueMessagesWaiting(q) == 0; }
+
+// hold(true): stop sending and close the TLS connection, so the sketch has the memory for its own HTTPS
+// (the watch has room for one TLS handshake at a time). Messages keep queueing; hold(false) sends them.
+// Returns once the network task has closed its connection (true), or after timeoutMs (false).
+inline bool hold(bool h, uint32_t timeoutMs = 8000) {
+  held = h;
+  if (!h) return true;
+  uint32_t t0 = millis();
+  while (!parked && millis() - t0 < timeoutMs) delay(20);
+  return parked;
 }
 
 inline void printStats() {

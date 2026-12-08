@@ -42,6 +42,16 @@
 //          still/moving CHANGES, confirmed falls and a heartbeat every minute to the Cloud Run ingest service,
 //          which writes them to Firestore for the caregiver dashboard. Runs in its own task on core 0, queues
 //          while offline, and works with or without the laptop bridge. Lines marked "CLOUD:".
+//   - 1.1: the stream sends the 30 s ACTIVITY LEVEL (sleep / sedentary / light / mvpa, as shown on the screen,
+//          so sleep counts as sedentary while SHOW_SLEEP is 0) instead of still/moving, plus "trusted" (watch
+//          calibrated and axes set). Sent when the level changes and in every heartbeat. Still/moving stays on
+//          the watch screen only. Needs the ingest server from 2026-12-07 (older ones refuse the new levels).
+//   - 1.2: CLOUD VOICE. After a fall the watch runs the voice check-in itself with the Cloud Run voice server
+//          (VOICE_HOST in stream_config.h): GET /prompt/question -> play, POST /checkin streaming 7 s of mic ->
+//          play the reply, retry once if the server asks. ok -> resume; help / no reply -> the server has sent the
+//          Telegram alert. I'M OK / NEED HELP work throughout. NEED HELP, the 30 s countdown and a failed check-in
+//          now alert through POST /alert (before, without the laptop, they alerted nobody). The laptop bridge
+//          only watches ("# voice: cloud" lines). Lines marked "CLOUD VOICE:".
 //
 // Wi-Fi: copy wifi_config.example.h to wifi_config.h and put in your hotspot (2.4 GHz). git-ignored.
 // Cloud: copy stream_config.example.h to stream_config.h and put in the ingest URL + device key. git-ignored.
@@ -75,7 +85,7 @@
   #define HAS_CLOUD 1
   #define STREAM_SKETCH_WIFI                                     // share this sketch's Wi-Fi (wifi_config.h)
   #define STREAM_TASK_CORE      0                                // TLS on core 0, away from the 50 Hz loop (core 1)
-  #define STREAM_DETECTOR       "har_rf_esp32watch_v1.0"         // still/moving forest (har_model.h)
+  #define STREAM_DETECTOR       "sg_xgb_hmm_30s_esp32watch_v1.1" // 30 s activity levels (sg_xgb.h)
   #define STREAM_FALL_DETECTOR  "fall_rf30_accel_esp32watch_v1.0" // today's accel-only pipeline (still raises alarms)
   #include "silverguard_stream.h"                                // includes stream_config.h
 #else
@@ -85,6 +95,15 @@
 // ---------------- switches ----------------
 #define RAW_STREAM    0     // 0 = readable "Activity:" lines (live demo), 1 = raw CSV + '# result' lines (for record.py)
 #define HALT_ON_FALL  1     // 1 = on a fall, pause sampling and show check-in screen until "I'M OK" / 'r' / BOOT button
+
+// CLOUD VOICE (1.2): after a fall the watch runs the voice check-in itself with the Cloud Run voice server
+// (Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py), on when stream_config.h defines VOICE_HOST.
+// The laptop bridge then only watches; the watch refuses its play / record requests during a fall alert.
+#if HAS_CLOUD && defined(VOICE_HOST) && HALT_ON_FALL
+  #define HAS_CLOUD_VOICE 1
+#else
+  #define HAS_CLOUD_VOICE 0
+#endif
 #define SELF_TEST     1     // 1 = check features + models against Python at boot
 #define ENABLE_TOUCH  1     // 1 = enable FT3168 capacitive touch screen ("I'M OK" / "NEED HELP" buttons)
 #define ENABLE_SCREEN 1     // 1 = enable CO5300 AMOLED screen UI (requires "GFX Library for Arduino" installed)
@@ -180,7 +199,7 @@ bool     audio_ok = false;
 //   AXP2101 PMIC: I2C addr = 0x34 (controls DSI_PWR_EN & battery fuel gauge)
 //   QMI8658 IMU: INT = 21, I2C addr = 0x6B
 //   Buttons: BOOT = GPIO 0 (active LOW), PWR = GPIO 10
-const char*    FW_VERSION    = "esp32W-models-upgraded 1.0 (NewModel 0.9 + upgraded fall pipeline P4+score in shadow mode)";
+const char*    FW_VERSION    = "esp32W-models-upgraded 1.2 (NewModel 0.9 + upgraded fall pipeline P4+score in shadow mode, streams 30 s levels, cloud voice check-in)";
 const int      SDA_PIN       = 15;
 const int      SCL_PIN       = 14;
 const int      IMU_INT_PIN   = 21;
@@ -1093,6 +1112,9 @@ bool readSample(int16_t v[7]) {
 // Header: '#' lines that record.py saves at the top of each file.
 void printHeader() {
   Out.printf("# firmware: %s\n", FW_VERSION);
+#if HAS_CLOUD_VOICE
+  Out.printf("# voice: cloud check-in on %s (the laptop bridge only watches)\n", VOICE_HOST);   // read by watch_bridge.py
+#endif
   Out.printf("# sensor: QMI8658 (I2C 0x%02X on SDA=%d, SCL=%d), raw int16 counts\n", IMU_ADDR, SDA_PIN, SCL_PIN);
   Out.println("# accel_range: +-16 g");
   Out.println("# accel_lsb_per_g: 2048");
@@ -1339,6 +1361,9 @@ void reportActivity() {
     if (label == 0) label = 1;
   }
   shown_label = label;
+#if HAS_CLOUD
+  sgstream::onLevel(label, activityTrusted());        // CLOUD: the level as shown; queued only when it changes
+#endif
   // dashboard bookkeeping: minutes per level, "right now", the timeline
   level_min[label] += 0.5f;
   if (label != now_label) { now_label = label; now_since_ms = millis(); }
@@ -1395,9 +1420,6 @@ void runModels() {
     last_peak_g = peak;
     cur_har = har;                                   // the home screen's card picks it up (homeTick)
   }
-#if HAS_CLOUD
-  sgstream::onHar(har);                              // CLOUD: queues only a change that held for 3 s
-#endif
 
   uint32_t newest = sample_index - 1;               // index of the last sample in the window
   bool new_candidate = fall && !pending && newest >= lockout_until;
@@ -1597,10 +1619,272 @@ void confirmPending(bool data_ok) {
 }
 
 // Today's pipeline confirmed a fall (pend_* describe it): count it, send it, and start the check-in.
+// ---------------- CLOUD VOICE: the voice check-in on the Cloud Run voice server (1.2) ----------------
+// Same HTTP exchange as Melv's ESP32-C3 prototype (Melv-Codes/ESP32-SpeakerWiFiVer), on this watch's ES8311 speaker
+// and ES7210 mic. Everything here runs on the main loop while the fall alert is showing (sampling is paused then),
+// and keeps checking the buttons. The ingest stream keeps its own TLS connection on core 0 meanwhile.
+bool cv_pending = false;   // a fall alarm is up and its cloud check-in hasn't run yet (loop() starts it)
+bool cv_failed  = false;   // this alarm's cloud check-in couldn't finish: the 30 s countdown alerts instead
+char cv_event_id[32] = "";    // the fall's Firestore id (boot-seq): the voice server adds the check-in result to it
+
+#if HAS_CLOUD_VOICE
+const uint32_t CV_FIRST_WAIT_MS = 45000;   // first request after a quiet spell: allows the server's cold start (~30 s)
+const uint32_t CV_REPLY_WAIT_MS = 40000;   // after the recording: Whisper + Claude (~6 s on a warm server)
+const uint32_t CV_RECORD_S      = 7;       // seconds of mic audio per attempt (as on the C3 prototype)
+const int      CV_MAX_ATTEMPTS  = 2;       // the server answers "retry" once if it heard nothing
+const uint32_t CV_ALERT_RETRY_MS = 15000;  // /alert failed: try again after this long
+
+enum { CV_NO_TAP = 0, CV_TAP_OK, CV_TAP_HELP };                       // taps (plain ints: Arduino puts prototypes above enums)
+enum { CV_RES_OK, CV_RES_ALERTED, CV_RES_TAP_OK, CV_RES_TAP_HELP, CV_RES_FAILED };   // check-in results
+
+// I'M OK (top half of the screen, or BOOT) or NEED HELP (bottom half) right now?
+int cvTap() {
+  if (digitalRead(BTN_BOOT_PIN) == LOW) return CV_TAP_OK;
+  uint16_t tx, ty;
+  if (readTouch(tx, ty)) return ty < (LCD_HEIGHT / 2) ? CV_TAP_OK : CV_TAP_HELP;
+  return CV_NO_TAP;
+}
+
+// One line of status under NEED HELP, in place of the countdown, while the check-in runs.
+void drawCheckinStatus(const char* msg) {
+#if HAS_ARDUINO_GFX
+  gfx->fillRect(0, 375, LCD_WIDTH, 40, 0xF800);
+  printCentered(msg, 385, 2, 0xFFFF);
+#endif
+}
+
+bool cvConnect(WiFiClientSecure& c) {
+#ifdef STREAM_ROOT_CA
+  c.setCACert(STREAM_ROOT_CA);
+#else
+  c.setInsecure();                                  // prototype: encrypted, server not verified (as the ingest stream)
+#endif
+  if (WiFi.status() != WL_CONNECTED) { Out.println("# voice: no Wi-Fi"); return false; }
+  for (int i = 1; i <= 3; i++) {                    // a busy moment (memory, Wi-Fi) usually passes in a second
+    if (c.connect(VOICE_HOST, 443)) return true;
+    Out.printf("# voice: could not connect to %s (try %d of 3, free heap %u, largest block %u)\n", VOICE_HOST, i,
+               (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+    c.stop();
+    if (i < 3) delay(1000);
+  }
+  return false;
+}
+
+// The watch has memory for one TLS handshake at a time (2026-12-07: the check-in's connect failed with 31 KB as
+// the largest free block while the ingest stream was sending the fall). So: let the stream finish what is
+// queued (the fall reaches the dashboard first), then hold it until this HTTPS work is over.
+void cvHoldStream() {
+#if HAS_CLOUD
+  uint32_t t0 = millis();
+  while (!sgstream::idle() && millis() - t0 < 6000) delay(20);
+  if (!sgstream::hold(true)) Out.println("# voice: the cloud stream didn't pause in time, connecting anyway");
+#endif
+}
+void cvReleaseStream() {
+#if HAS_CLOUD
+  sgstream::hold(false);
+#endif
+}
+
+// Wait for the server to start answering, watching the buttons. false = timeout, closed, or a tap that counts
+// (help_counts = false: only I'M OK stops the wait, e.g. while an alert is being sent).
+bool cvWaitReply(WiFiClientSecure& c, uint32_t timeoutMs, int& tap, bool help_counts = true) {
+  uint32_t t0 = millis();
+  while (!c.available()) {
+    int t = cvTap();
+    if (t == CV_TAP_OK || (t == CV_TAP_HELP && help_counts)) { tap = t; return false; }
+    if (!c.connected() || millis() - t0 > timeoutMs) return false;
+    delay(20);
+  }
+  return true;
+}
+
+bool cvReadLine(WiFiClientSecure& c, char* buf, size_t n, uint32_t timeoutMs = 5000) {
+  size_t k = 0;
+  uint32_t t0 = millis();
+  while (millis() - t0 < timeoutMs) {
+    if (!c.available()) { if (!c.connected()) break; delay(2); continue; }
+    char ch = (char)c.read();
+    if (ch == '\n') { if (k && buf[k - 1] == '\r') k--; buf[k] = 0; return true; }
+    if (k + 1 < n) buf[k++] = ch;
+  }
+  buf[k] = 0;
+  return false;
+}
+
+// Status line + headers. Picks out Content-Length and X-Reply / X-Next (check-in) or X-Alert (alert).
+bool cvReadHeaders(WiFiClientSecure& c, int& status, int32_t& len, char* reply, char* next) {
+  char line[160];
+  status = 0; len = -1; reply[0] = next[0] = 0;
+  if (!cvReadLine(c, line, sizeof(line))) return false;
+  sscanf(line, "HTTP/%*s %d", &status);
+  while (cvReadLine(c, line, sizeof(line))) {
+    if (!line[0]) return status > 0;                // blank line: the body starts here
+    if (!strncasecmp(line, "content-length:", 15)) len = atol(line + 15);
+    else if (!strncasecmp(line, "x-reply:", 8)) sscanf(line + 8, " %15s", reply);
+    else if (!strncasecmp(line, "x-alert:", 8)) sscanf(line + 8, " %15s", reply);
+    else if (!strncasecmp(line, "x-next:", 7))  sscanf(line + 7, " %15s", next);
+  }
+  return false;
+}
+
+// Play the response body (16 kHz mono 16-bit PCM) on the speaker. Stops at a tap. false = cut short.
+bool cvPlayBody(WiFiClientSecure& c, int32_t len, int& tap) {
+  const size_t CHUNK = 256;
+  int16_t samples[CHUNK], stereo[CHUNK * 2];
+  uint8_t* buf = (uint8_t*)samples;
+  size_t have = 0;                                  // bytes in buf (an odd byte waits for its partner)
+  int32_t left = len;                               // -1 = until the server closes
+  uint32_t last_data = millis();
+  while (left != 0) {
+    if ((tap = cvTap()) != CV_NO_TAP) { writeSilenceI2S(); return false; }
+    int avail = c.available();
+    if (avail <= 0) {
+      if (!c.connected() || millis() - last_data > 5000) break;
+      delay(2);
+      continue;
+    }
+    size_t want = sizeof(samples) - have;
+    if (left > 0 && (int32_t)want > left) want = (size_t)left;
+    if ((size_t)avail < want) want = (size_t)avail;
+    int got = c.read(buf + have, want);
+    if (got <= 0) continue;
+    last_data = millis();
+    have += (size_t)got;
+    if (left > 0) left -= got;
+    size_t frames = have / 2;
+    for (size_t i = 0; i < frames; i++) stereo[2 * i] = stereo[2 * i + 1] = samples[i];
+    if (audio_ok && frames) i2s.write((uint8_t*)stereo, frames * 2 * sizeof(int16_t));
+    if (have & 1) { buf[0] = buf[have - 1]; have = 1; } else have = 0;
+  }
+  writeSilenceI2S();
+  return left <= 0;
+}
+
+// GET /prompt/<name> and play it.
+bool cvPlayPrompt(const char* name, uint32_t waitMs, int& tap) {
+  WiFiClientSecure c;
+  if (!cvConnect(c)) return false;
+  c.printf("GET /prompt/%s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", name, VOICE_HOST);
+  int status; int32_t len; char r[16], nx[16];
+  bool ok = cvWaitReply(c, waitMs, tap) && cvReadHeaders(c, status, len, r, nx) && status == 200;
+  if (!ok && !tap) Out.printf("# voice: /prompt/%s failed (HTTP %d)\n", name, status);
+  if (ok) ok = cvPlayBody(c, len, tap);
+  c.stop();
+  return ok;
+}
+
+// POST /checkin, streaming the mic while it records (the server gets the audio as it is spoken).
+// false = connection problem or a tap (closing early tells the server to drop this check-in).
+bool cvUploadMic(WiFiClientSecure& c, int attempt, int& tap) {
+  uint32_t total = AUDIO_RATE * CV_RECORD_S;
+  c.printf("POST /checkin?device_id=%s&attempt=%d&score=%.2f&event_id=%s HTTP/1.1\r\nHost: %s\r\n"
+           "Content-Type: application/octet-stream\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n",
+           STREAM_DEVICE_ID, attempt, pend_score, cv_event_id, VOICE_HOST, (unsigned long)(total * sizeof(int16_t)));
+  const size_t CHUNK = 128;
+  int16_t stereo[CHUNK * 2], mono[CHUNK];
+  if (audio_ok) for (int i = 0; i < 12; i++) i2s.readBytes((char*)stereo, sizeof(stereo));   // drop ~0.1 s of old mic data
+  uint32_t left = total, chunks = 0;
+  while (left > 0) {
+    if (++chunks % 12 == 0 && (tap = cvTap()) != CV_NO_TAP) return false;   // every ~0.1 s
+    size_t n = left > CHUNK ? CHUNK : left;
+    size_t got = audio_ok ? i2s.readBytes((char*)stereo, n * 2 * sizeof(int16_t)) : 0;
+    size_t frames = got / (2 * sizeof(int16_t));
+    for (size_t i = 0; i < n; i++)
+      mono[i] = i < frames ? (stereo[2 * i] != 0 ? stereo[2 * i] : stereo[2 * i + 1]) : 0;   // mic is on one slot
+    if (c.write((const uint8_t*)mono, n * sizeof(int16_t)) != n * sizeof(int16_t)) {
+      Out.println("# voice: upload failed (connection dropped)");
+      return false;
+    }
+    left -= n;
+  }
+  return true;
+}
+
+int cvTapResult(int tap) { return tap == CV_TAP_OK ? CV_RES_TAP_OK : CV_RES_TAP_HELP; }
+
+int cloudCheckInSteps();
+
+// The whole check-in, with the cloud stream paused around it.
+int cloudCheckIn() {
+  drawCheckinStatus("Connecting...");
+  cvHoldStream();
+  int r = cloudCheckInSteps();
+  cvReleaseStream();
+  return r;
+}
+
+// Question -> record -> reply, up to CV_MAX_ATTEMPTS times.
+int cloudCheckInSteps() {
+  int tap = CV_NO_TAP;
+  uint32_t t0 = millis();
+  Out.printf("# voice: cloud check-in with %s (free heap %u, largest block %u)\n", VOICE_HOST,
+             (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  drawCheckinStatus("Connecting...");
+  if (!cvPlayPrompt("question", CV_FIRST_WAIT_MS, tap)) return tap ? cvTapResult(tap) : CV_RES_FAILED;
+  Out.printf("# voice: question played (%.1f s)\n", (millis() - t0) / 1000.0f);
+
+  for (int attempt = 1; attempt <= CV_MAX_ATTEMPTS; attempt++) {
+    WiFiClientSecure c;
+    if (!cvConnect(c)) return CV_RES_FAILED;
+    drawCheckinStatus("Listening... speak now");
+    Out.printf("# voice: listening %lu s (attempt %d)\n", (unsigned long)CV_RECORD_S, attempt);
+    if (!cvUploadMic(c, attempt, tap)) { c.stop(); return tap ? cvTapResult(tap) : CV_RES_FAILED; }
+
+    drawCheckinStatus("Thinking...");
+    uint32_t tw = millis();
+    int status = 0; int32_t len; char reply[16], next[16];
+    if (!cvWaitReply(c, CV_REPLY_WAIT_MS, tap) || !cvReadHeaders(c, status, len, reply, next) || status != 200) {
+      c.stop();
+      if (tap) return cvTapResult(tap);
+      Out.printf("# voice: no answer from the server (HTTP %d after %.1f s)\n", status, (millis() - tw) / 1000.0f);
+      return CV_RES_FAILED;
+    }
+    Out.printf("# voice: server -> reply=%s next=%s (%.1f s after the recording)\n", reply, next,
+               (millis() - tw) / 1000.0f);
+    drawCheckinStatus(strcmp(next, "retry") == 0 ? "Sorry, again please" : "");
+    cvPlayBody(c, len, tap);
+    c.stop();
+    if (tap) return cvTapResult(tap);
+    if (strcmp(next, "retry") != 0) {
+      Out.printf("# voice: check-in done in %.1f s\n", (millis() - t0) / 1000.0f);
+      return strcmp(reply, "ok") == 0 ? CV_RES_OK : CV_RES_ALERTED;
+    }
+  }
+  return CV_RES_ALERTED;                            // not reached: the server's last attempt always says "done"
+}
+
+// POST /alert: the server sends the caregiver a Telegram message. 1 = sent (or sent in the last 30 s),
+// 0 = failed, -1 = I'M OK tapped while waiting.
+int cvSendAlertSteps(const char* reason);
+
+int cvSendAlert(const char* reason) {
+  cvHoldStream();
+  int r = cvSendAlertSteps(reason);
+  cvReleaseStream();
+  return r;
+}
+
+int cvSendAlertSteps(const char* reason) {
+  WiFiClientSecure c;
+  if (!cvConnect(c)) return 0;
+  c.printf("POST /alert?device_id=%s&reason=%s&score=%.2f&event_id=%s HTTP/1.1\r\nHost: %s\r\nContent-Length: 0\r\n"
+           "Connection: close\r\n\r\n", STREAM_DEVICE_ID, reason, pend_score, cv_event_id, VOICE_HOST);
+  int tap = CV_NO_TAP;
+  int status = 0; int32_t len; char result[16], nx[16];
+  bool ok = cvWaitReply(c, CV_FIRST_WAIT_MS, tap, false) && cvReadHeaders(c, status, len, result, nx) && status == 200;
+  c.stop();
+  if (tap == CV_TAP_OK) return -1;
+  if (!ok) { Out.printf("# voice: /alert failed (HTTP %d)\n", status); return 0; }
+  Out.printf("# voice: /alert %s -> %s\n", reason, result);
+  return strcmp(result, "not_sent") == 0 ? 0 : 1;
+}
+#endif  // HAS_CLOUD_VOICE
+
 void raiseFallAlarm(float turn) {
   falls++;
 #if HAS_CLOUD
-  sgstream::sendFall(pend_score, pend_peak, turn);      // CLOUD: confirmed fall goes online at once (queued if offline)
+  sgstream::sendFall(pend_score, pend_peak, turn, cv_event_id);   // CLOUD: confirmed fall goes online at once (queued if offline)
 #endif
   last_fall_ms = millis();
   last_fall_score = pend_score;
@@ -1608,6 +1892,9 @@ void raiseFallAlarm(float turn) {
 #if RAW_STREAM
   Out.printf("# EVENT FALL,%lu,%.3f,peak_g=%.2f,turn_deg=%.1f,min_g_before=%.2f\n",
                 pend_index, pend_score, pend_peak, turn, pend_min_g);
+#endif
+#if HAS_CLOUD_VOICE
+  Out.println("# voice: cloud check-in for this fall (the laptop bridge only watches)");   // before the fall line
 #endif
   Out.println(ALERT_TEXT);
   if (turn < 0) Out.println("(could not check the wrist position: data gap, alarming to be safe)");
@@ -1625,8 +1912,43 @@ void raiseFallAlarm(float turn) {
   user_ok_cancel = false;                              // a new alarm: the laptop's check-in may talk and listen
   drawFallAlertScreen(CHECKIN_MS / 1000, false);
   Out.println("Check-in active on watch screen: tap green (i'm ok), tap red (need help), press BOOT, or send 'r'.");
+  cv_failed  = false;
+#if HAS_CLOUD_VOICE
+  cv_pending = true;                                   // CLOUD VOICE: loop() runs the check-in next
+#endif
 #endif
 }
+
+#if HAS_CLOUD_VOICE
+// CLOUD VOICE: run the check-in and act on its result (called from loop() while the alarm is up).
+void runCloudCheckIn() {
+  int r = cloudCheckIn();
+  switch (r) {
+    case CV_RES_OK:
+      resumeFromAlarm("voice check-in: ok", false);
+      break;
+    case CV_RES_TAP_OK:
+      resumeFromAlarm("I'M OK during the voice check-in", true);
+      break;
+    case CV_RES_ALERTED:                               // the server already sent the Telegram alert
+      help_sent = true;
+      Out.println("# voice: the server alerted the caregiver (help or no reply)");
+      sendEventToApp("fall", pend_score, "help");
+      drawFallAlertScreen(0, true);
+      break;
+    case CV_RES_TAP_HELP:
+      escalateHelp("touchscreen: need help");
+      break;
+    case CV_RES_FAILED:
+      cv_failed = true;
+      Out.println("# voice: cloud check-in failed: the on-watch buttons and the 30 s countdown take over");
+      alarm_start_ms = millis();                       // a full 30 s from now
+      drawFallAlertScreen(CHECKIN_MS / 1000, false);
+      break;
+  }
+  next_time = micros() + PERIOD_US;
+}
+#endif
 
 // by_user = I'M OK on the watch (screen or BOOT): the laptop's voice check-in must stop too (user_ok_cancel).
 void resumeFromAlarm(const char* reason, bool by_user) {
@@ -1659,6 +1981,21 @@ void escalateHelp(const char* reason) {
   help_sent = true;
   Out.printf("# ESCALATING FALL ALERT (%s) -> notifying caregiver!\n", reason);
   sendEventToApp("fall", pend_score, "help");
+#if HAS_CLOUD_VOICE
+  // CLOUD VOICE: without the laptop nobody else sends this alert, so ask the voice server to.
+  drawCheckinStatus("Sending alert...");
+  const char* why = strstr(reason, "need help") ? "help_button" : (cv_failed ? "checkin_failed" : "no_answer");
+  int sent = cvSendAlert(why);
+  if (sent < 0) { noteOkTap(); return; }               // I'M OK while sending: loop() resumes
+  if (sent == 0) {                                     // not sent: retry from the countdown in CV_ALERT_RETRY_MS
+    help_sent = false;
+    alarm_start_ms = millis() - CHECKIN_MS + CV_ALERT_RETRY_MS;
+    drawFallAlertScreen(CV_ALERT_RETRY_MS / 1000, false);
+    drawCheckinStatus("Alert NOT sent - retrying");
+    Out.println("# voice: the caregiver was NOT notified yet: retrying");
+    return;
+  }
+#endif
   drawFallAlertScreen(0, true);
 }
 
@@ -1965,7 +2302,7 @@ void setup() {
   Out.printf("# laptop link: TCP port %u (espwatch.local)\n", TCP_PORT);
 #if HAS_CLOUD
   sgstream::begin();                    // CLOUD: network task on core 0; uses the Wi-Fi started above
-  Out.printf("# cloud: streaming to %s as %s (still/moving changes, falls, heartbeat every %lu s)\n",
+  Out.printf("# cloud: streaming to %s as %s (30 s activity level changes, falls, heartbeat every %lu s)\n",
              STREAM_URL, STREAM_DEVICE_ID, (unsigned long)(STREAM_HEARTBEAT_MS / 1000));
 #elif CLOUD_STREAM
   Out.println("# cloud: OFF (no stream_config.h: copy stream_config.example.h and fill in the URL + device key)");
@@ -2051,8 +2388,13 @@ void loop() {
     while (src && src->available()) {
       char c = src->read();
       if (c == 'h') printHeader();
-      else if (c == 'P') { handlePlay(*src);   next_time = micros() + PERIOD_US; }
-      else if (c == 'L') { handleListen(*src); next_time = micros() + PERIOD_US; }
+      else if (c == 'P' || c == 'L') {
+#if HAS_CLOUD_VOICE
+        if (alarm_active) user_ok_cancel = true;      // CLOUD VOICE: the watch runs this check-in, refuse the laptop's audio
+#endif
+        if (c == 'P') handlePlay(*src); else handleListen(*src);
+        next_time = micros() + PERIOD_US;
+      }
       else if (c == 'b') { Out.println("# speaker test: playing the alert tone"); playFallAlertTone(); next_time = micros() + PERIOD_US; }
       else if (c == 'm') { testMicLevel(); next_time = micros() + PERIOD_US; }
       else if (c == 'r' || c == 'R') {                 // the laptop's check-in is over
@@ -2102,6 +2444,9 @@ void loop() {
 
   // 2. Fall Check-In Mode: check BOOT button, touchscreen ("I'M OK" vs "NEED HELP"), and 30 s countdown
   if (alarm_active) {
+#if HAS_CLOUD_VOICE
+    if (cv_pending) { cv_pending = false; runCloudCheckIn(); return; }   // CLOUD VOICE: blocks until it's over
+#endif
     // Physical BOOT button on watch side cancels alert ("I'M OK")
     if (digitalRead(BTN_BOOT_PIN) == LOW) {
       delay(50);

@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SilverGuard: caregiver dashboard (final mockup)</title>
+<!-- Final mockup of the caregiver dashboard. Built by the engineer (v1_engineer.html), reviewed as the
+     caregiver (caregiver_review.md), then rebuilt here. Sample data only: names are placeholders.
+     The bar at the very top is NOT part of the product: it switches between the four states. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#F5F3EE; --card:#FFFFFF; --ink:#1E2724; --ink2:#59605C; --ink3:#8A8F8B; --line:#E4E0D8;
+    --brand:#17695A; --brand-soft:#E3F0EC;
+    --alert:#A8310F; --alert-bg:#FCEBE1; --alert-line:#F0B79C;
+    --gone:#7A4A00; --gone-bg:#FFF3D6; --gone-line:#E8C46A;
+    --asleep:#33407F; --rest:#C4D6CF; --move:#2C8A6F; --event:#C2410C;
+    --r:14px;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "IBM Plex Sans",system-ui,Arial,sans-serif}
+  .mono{font-family:"IBM Plex Mono",Consolas,monospace}
+  button,a.btn{font:inherit}
+  :focus-visible{outline:3px solid #1F6FEB;outline-offset:2px}
+
+  /* mockup-only switcher */
+  .mock{background:#2A2F2D;color:#D9DDDB;font-size:13px;padding:8px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
+  .mock b{font-weight:500;color:#fff;margin-right:4px}
+  .mock button{background:transparent;color:#D9DDDB;border:1px solid #555C59;border-radius:999px;padding:4px 12px;cursor:pointer}
+  .mock button[aria-pressed=true]{background:#fff;color:#1E2724;border-color:#fff}
+
+  .wrap{max-width:1120px;margin:0 auto;padding:20px 16px 48px}
+  header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{width:42px;height:42px;border-radius:11px;background:var(--brand);display:grid;place-items:center;flex:none}
+  .brand h1{font-size:20px;margin:0;font-weight:600;letter-spacing:-.01em}
+  .brand p{margin:0;color:var(--ink2);font-size:14px}
+  .fresh{font-size:14px;color:var(--ink2);display:flex;align-items:center;gap:8px;white-space:nowrap}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--move);box-shadow:0 0 0 3px #D3EBE3}
+  .dot.off{background:#C08A1E;box-shadow:0 0 0 3px #F6E3B5}
+
+  .layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.5fr) minmax(0,1.05fr);gap:18px;align-items:start}
+  .col{display:grid;gap:18px;min-width:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px 22px}
+  .card h2{font-size:17px;margin:0 0 4px;font-weight:600}
+  .card .hint{font-size:14px;color:var(--ink2);margin:0 0 14px}
+  details.widget{padding:0;overflow:hidden}
+  details.widget>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px;padding:14px 20px;font-weight:600;font-size:17px}
+  details.widget>summary::-webkit-details-marker{display:none}
+  .widget-meta{font-size:13.5px;font-weight:500;color:var(--ink2);text-align:right}
+  .widget-chevron{flex:none;width:26px;height:26px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;color:var(--ink2);font-size:18px;line-height:1}
+  .widget-chevron::before{content:"+"}
+  details.widget[open]>summary{border-bottom:1px solid var(--line);margin-bottom:18px}
+  details.widget[open] .widget-chevron::before{content:"−"}
+  .widget-content{padding:0 20px 20px}
+  details.widget:focus-within>summary{outline:3px solid #1F6FEB;outline-offset:-3px}
+
+  /* ── hero status ── */
+  .hero{border-radius:18px;padding:24px 24px 22px;border:1px solid}
+  .hero.fine{background:var(--brand-soft);border-color:#BCD9CF}
+  .hero.alert{background:var(--alert-bg);border-color:var(--alert-line)}
+  .hero.handling{background:#EEF3F8;border-color:#C5D4E4}
+  .hero.gone{background:var(--gone-bg);border-color:var(--gone-line)}
+  .hero .kicker{font-size:14px;font-weight:600;letter-spacing:.02em;display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .hero.fine .kicker{color:var(--brand)} .hero.alert .kicker{color:var(--alert)}
+  .hero.handling .kicker{color:#2B5A8A} .hero.gone .kicker{color:var(--gone)}
+  .hero h2{font-size:28px;line-height:1.2;margin:0 0 6px;font-weight:600;letter-spacing:-.015em}
+  .hero .lead{margin:0;color:#3B423F;font-size:17px}
+  .story{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:6px}
+  .story li{display:grid;grid-template-columns:76px 1fr;gap:10px;font-size:15.5px}
+  .story time{color:var(--ink2);font-variant-numeric:tabular-nums}
+  .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:0 20px;border-radius:12px;
+       border:1.5px solid transparent;font-weight:600;font-size:16.5px;cursor:pointer;text-decoration:none}
+  .btn.call{background:var(--alert);color:#fff;flex:1 1 220px}
+  .btn.call.calm{background:var(--brand)}
+  .btn.sec{background:#fff;color:var(--ink);border-color:#CFC9BE;flex:1 1 180px}
+  .btn.ghost{background:transparent;color:var(--ink2);border-color:transparent;text-decoration:underline;text-underline-offset:3px;font-weight:500;padding:0 8px}
+  .who{margin-top:16px;padding-top:14px;border-top:1px solid rgba(0,0,0,.08);display:grid;gap:8px;font-size:15px}
+  .who div{display:flex;gap:10px;align-items:baseline}
+  .who .tag{font-size:12.5px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .tag.sent{background:#fff;color:var(--alert);border:1px solid var(--alert-line)}
+  .tag.wait{background:#fff;color:var(--ink2);border:1px solid #D8D3C9}
+  .tag.done{background:#fff;color:var(--brand);border:1px solid #BCD9CF}
+  .count{font-variant-numeric:tabular-nums;font-weight:600}
+
+  /* ── today vs usual ── */
+  .rows{display:grid;gap:16px}
+  .row{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:6px 16px;align-items:center}
+  .row .lbl{font-size:15px;color:var(--ink2)}
+  .row .val{font-size:21px;font-weight:600;letter-spacing:-.01em}
+  .row .verdict{grid-row:span 2;justify-self:end;font-size:13.5px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--brand-soft);color:var(--brand);text-align:center}
+  .row .verdict.low{background:#FFF0D9;color:#8A5300}
+  .range{grid-column:1/-1;position:relative;height:22px}
+  .range .track{position:absolute;left:0;right:0;top:9px;height:4px;border-radius:2px;background:#EEEAE3}
+  .range .band{position:absolute;top:5px;height:12px;border-radius:6px;background:#CFE3DC}
+  .range .me{position:absolute;top:2px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:var(--brand);border:3px solid #fff;box-shadow:0 0 0 1px var(--brand)}
+  .range .ends{position:absolute;top:22px;font-size:12px;color:var(--ink3)}
+  .rows .note{font-size:13.5px;color:var(--ink3);margin:6px 0 0}
+
+  /* ── timeline ── */
+  .tl{position:relative;margin-top:26px}
+  .tl .bar{display:flex;height:46px;border-radius:9px;overflow:hidden}
+  .tl .bar div{height:100%}
+  .tl .flag{position:absolute;top:-24px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;pointer-events:none}
+  .tl .flag span{font-size:12px;font-weight:600;color:var(--event);background:#fff;border:1px solid #F3C3A8;border-radius:6px;padding:0 6px;white-space:nowrap}
+  .tl .flag i{width:2px;height:56px;background:var(--event);margin-top:1px}
+  .ticks{display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink3);margin-top:8px;font-variant-numeric:tabular-nums}
+  .key{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;font-size:14px;color:var(--ink2)}
+  .key span{display:flex;align-items:center;gap:7px}
+  .key i{width:14px;height:14px;border-radius:4px;display:inline-block}
+  .sum{display:flex;gap:28px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);font-size:14.5px;color:var(--ink2)}
+  .sum b{display:block;color:var(--ink);font-size:18px;font-weight:600}
+
+  /* ── week ── */
+  .week{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;align-items:end;height:150px;position:relative;margin-top:8px}
+  .week .usual{position:absolute;left:0;right:0;background:repeating-linear-gradient(135deg,#E3F0EC 0 6px,#EEF6F3 6px 12px);border-top:1px dashed #9CC8B9;border-bottom:1px dashed #9CC8B9;z-index:0}
+  .week .col7{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+  .week .b{width:68%;max-width:46px;background:var(--move);border-radius:6px 6px 2px 2px}
+  .week .b.part{background:repeating-linear-gradient(180deg,var(--move) 0 5px,#5FAE95 5px 8px)}
+  .week .b.fall{box-shadow:inset 0 4px 0 var(--event)}
+  .days{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;text-align:center;font-size:13px;color:var(--ink2);margin-top:6px}
+  .days small{display:block;color:var(--ink3);font-size:12px}
+  .nights{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;text-align:center;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:14px}
+  .nights span{font-weight:600}
+  .weekfoot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px;font-size:13.5px;color:var(--ink2)}
+
+  /* ── events ── */
+  .ev{border:1px solid var(--line);border-radius:12px;padding:16px 16px 12px;display:grid;gap:8px}
+  .ev + .ev{margin-top:12px}
+  .ev.open{border-color:var(--alert-line);background:#FFF9F5}
+  .ev-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .ev h3{font-size:16.5px;margin:0;font-weight:600}
+  .ev .when{font-size:14px;color:var(--ink2)}
+  .chip{font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px;white-space:nowrap;border:1px solid}
+  .chip.need{color:var(--alert);background:#fff;border-color:var(--alert-line)}
+  .chip.hand{color:#2B5A8A;background:#fff;border-color:#C5D4E4}
+  .chip.ok{color:var(--brand);background:var(--brand-soft);border-color:#BCD9CF}
+  .chip.fa{color:var(--ink2);background:#F1EEE8;border-color:#E1DCD2}
+  .said{margin:0;font-size:15.5px;padding-left:12px;border-left:3px solid #DCD6CB}
+  .said .zh{display:block;color:var(--ink2);font-size:14.5px}
+  .said em{color:var(--ink2)}
+  .enote{font-size:14.5px;background:#F7F5F0;border-radius:8px;padding:8px 10px;margin:0}
+  .enote b{font-weight:600}
+  .ev-acts{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+  .link{background:none;border:none;padding:6px 0;color:var(--brand);font-weight:600;cursor:pointer;font-size:14.5px;min-height:36px}
+  .noteform{display:none;gap:8px}
+  .noteform.on{display:grid}
+  .noteform textarea{font:inherit;font-size:15px;border:1px solid #CFC9BE;border-radius:10px;padding:10px;min-height:70px;resize:vertical}
+  .noteform .btn{min-height:42px;justify-self:start;font-size:15px}
+  details.tech{border-top:1px dashed var(--line);padding-top:6px}
+  details.tech summary{cursor:pointer;font-size:14px;color:var(--ink2);padding:6px 0;list-style:none}
+  details.tech summary::before{content:"▸ ";color:var(--ink3)}
+  details.tech[open] summary::before{content:"▾ "}
+  .techgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 10px}
+  .techgrid div{background:#F7F5F0;border-radius:8px;padding:8px 10px;font-size:12.5px;color:var(--ink2)}
+  .techgrid b{display:block;font:500 15px "IBM Plex Mono",monospace;color:var(--ink)}
+  .techlog{font:12.5px/1.6 "IBM Plex Mono",monospace;color:var(--ink2);margin:0}
+  svg.smv{width:100%;height:110px;display:block;margin:4px 0 8px}
+
+  /* ── side ── */
+  .stat{display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}
+  .stat:first-of-type{border-top:none;padding-top:4px}
+  .ico{width:38px;height:38px;border-radius:10px;background:var(--brand-soft);display:grid;place-items:center;flex:none}
+  .ico.warn{background:#FFF0D9}
+  .stat b{display:block;font-weight:600;font-size:16px}
+  .stat span{font-size:14.5px;color:var(--ink2)}
+  .batt{height:8px;border-radius:4px;background:#EEEAE3;margin-top:8px;overflow:hidden}
+  .batt i{display:block;height:100%;background:var(--move);border-radius:4px}
+  .people{display:grid;gap:12px}
+  .person{display:flex;gap:12px;align-items:center}
+  .av{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:14px;flex:none;background:#E9E5DC;color:#4A504D}
+  .person b{display:block;font-weight:600;font-size:15.5px}
+  .person span{font-size:14px;color:var(--ink2)}
+  .honest{font-size:14px;color:var(--ink2);background:transparent;border:1px dashed #D3CDC2}
+  .honest p{margin:0 0 8px} .honest p:last-child{margin:0}
+
+  details.techall summary{cursor:pointer;font-weight:600;font-size:16px;list-style:none}
+  details.techall summary::before{content:"▸ ";color:var(--ink3)}
+  details.techall[open] summary::before{content:"▾ "}
+  .ttable{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
+  .ttable td{padding:8px 0;border-top:1px solid var(--line)}
+  .ttable td:last-child{text-align:right;font-family:"IBM Plex Mono",monospace;font-size:13.5px}
+  .ttable caption{text-align:left;font-size:13px;color:var(--ink3);padding-top:12px}
+
+  @media (max-width:880px){
+    .layout{grid-template-columns:1fr}
+    .col{display:contents}            /* one list of cards, so the watch can sit right under the alert */
+    #hero{order:-2} .side-watch{order:-1}
+  }
+  @media (max-width:560px){
+    body{font-size:16.5px}
+    .wrap{padding:14px 12px 40px}
+    .hero{padding:20px 18px}
+    .hero h2{font-size:24px}
+    .card{padding:18px 16px}
+    details.widget>summary{padding:14px 16px}
+    .widget-content{padding:0 16px 16px}
+    .widget-meta{display:none}
+    .fresh .long{display:none}
+    .techgrid{grid-template-columns:1fr 1fr}
+    .row{grid-template-columns:minmax(0,1fr) auto}
+    .sum{gap:18px}
+    .tl .flag span{font-size:11px}
+  }
+</style>
+</head>
+<body>
+
+<div class="mock" role="group" aria-label="Mockup state switcher (not part of the product)">
+  <b>Mockup preview · show the dashboard when:</b>
+  <button data-state="alert">A possible fall needs you</button>
+  <button data-state="handling">You're handling it</button>
+  <button data-state="fine">All is well</button>
+  <button data-state="gone">The watch stops sending</button>
+</div>
+
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg></div>
+      <div><h1>SilverGuard</h1><p>Looking after Mdm Lim · Sat 6 Dec</p></div>
+    </div>
+    <div class="fresh" id="fresh"></div>
+  </header>
+
+  <div class="layout">
+    <!-- ───────── main column ───────── -->
+    <div class="col">
+      <details class="card widget">
+        <summary><span>Today at a glance</span><span class="widget-meta">Activity and sleep</span><span class="widget-chevron" aria-hidden="true"></span></summary>
+        <div class="widget-content">
+        <h2 id="h-today">Today, compared with her usual</h2>
+        <p class="hint">"Usual" is Mdm Lim's own range over the last 4 weeks, at this time of day. It isn't a target.</p>
+        <div class="rows">
+          <div class="row">
+            <div><div class="lbl">Up and moving so far</div><div class="val">2 h 50 min</div></div>
+            <span class="verdict">About usual</span>
+            <div class="range" aria-label="Usual 2 hours 10 minutes to 3 hours 10 minutes; today 2 hours 50 minutes">
+              <div class="track"></div><div class="band" style="left:36%;width:32%"></div><div class="me" style="left:57%"></div>
+              <div class="ends" style="left:36%;transform:translateX(-50%)">2 h 10</div><div class="ends" style="left:68%;transform:translateX(-50%)">3 h 10</div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <div><div class="lbl">Longest time without moving (daytime)</div><div class="val">1 h 15 min</div></div>
+            <span class="verdict">About usual</span>
+            <div class="range" aria-label="Usual up to 1 hour 30 minutes; today 1 hour 15 minutes">
+              <div class="track"></div><div class="band" style="left:10%;width:40%"></div><div class="me" style="left:42%"></div>
+              <div class="ends" style="left:50%;transform:translateX(-50%)">1 h 30</div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <div><div class="lbl">Last night</div><div class="val">Asleep 10:30 pm – 6:30 am · up 2 times</div></div>
+            <span class="verdict">About usual</span>
+            <div class="range" aria-label="Usually up 1 to 2 times at night; last night 2 times">
+              <div class="track"></div><div class="band" style="left:20%;width:25%"></div><div class="me" style="left:45%"></div>
+              <div class="ends" style="left:20%;transform:translateX(-50%)">1×</div><div class="ends" style="left:45%;transform:translateX(-50%)">2×</div>
+            </div>
+          </div>
+          <p class="note">Night-time trips out of bed are worth mentioning to her doctor if they become more frequent: falls happen more often at night.</p>
+        </div>
+        </div>
+      </details>
+
+      <details class="card widget">
+        <summary><span>The last 24 hours</span><span class="widget-meta">Movement timeline</span><span class="widget-chevron" aria-hidden="true"></span></summary>
+        <div class="widget-content">
+        <h2 id="h-tl">Activity timeline</h2>
+        <p class="hint">Worked out by the watch every 30 seconds from how her wrist moves.</p>
+        <div class="tl" id="tl"><div class="bar" id="tlbar"></div></div>
+        <div class="ticks"><span>3 pm</span><span>7 pm</span><span>11 pm</span><span>3 am</span><span>7 am</span><span>11 am</span><span>Now</span></div>
+        <div class="key">
+          <span><i style="background:var(--asleep)"></i>Asleep</span>
+          <span><i style="background:var(--rest)"></i>Resting / sitting</span>
+          <span><i style="background:var(--move)"></i>Up and moving</span>
+          <span><i style="background:var(--event);width:3px;border-radius:1px"></i>Alert</span>
+        </div>
+        <div class="sum">
+          <div>Up and moving<b>5 h 02 min</b></div>
+          <div>Resting / sitting<b>11 h 10 min</b></div>
+          <div>Asleep<b>7 h 48 min</b></div>
+        </div>
+        </div>
+      </details>
+
+      <details class="card widget">
+        <summary><span>Alert history</span><span class="widget-meta">4 events this week</span><span class="widget-chevron" aria-hidden="true"></span></summary>
+        <div class="widget-content">
+        <h2 id="h-ev">Alerts this week</h2>
+        <p class="hint">Every possible fall the watch noticed, what Mdm Lim said, and how it ended.</p>
+        <div id="events"></div>
+        </div>
+      </details>
+
+      <details class="card widget">
+        <summary><span>Weekly summary</span><span class="widget-meta">For doctor visits</span><span class="widget-chevron" aria-hidden="true"></span></summary>
+        <div class="widget-content">
+        <h2 id="h-week">Movement this week</h2>
+        <p class="hint">Time up and moving each day. The shaded band is her usual range.</p>
+        <div class="week" id="week"></div>
+        <div class="days" id="days"></div>
+        <div class="nights" id="nights"></div>
+        <div class="weekfoot">
+          <span><span style="display:inline-block;width:14px;height:4px;background:var(--event);vertical-align:middle;border-radius:2px"></span>&nbsp; Day with a fall alert &nbsp;·&nbsp; Today is still going</span>
+          <button class="btn sec" style="flex:none;min-height:44px;font-size:15px" onclick="toast('A one-page summary for the doctor would download here.')">Download summary for the doctor</button>
+        </div>
+        </div>
+      </details>
+    </div>
+
+    <!-- ───────── middle column: main alert ───────── -->
+    <div class="col">
+      <section class="hero" id="hero" aria-live="polite"></section>
+    </div>
+
+    <!-- ───────── right column: watch and care details ───────── -->
+    <div class="col">
+      <section class="card side-watch" aria-labelledby="h-watch">
+        <h2 id="h-watch" style="margin-bottom:10px">Her watch</h2>
+        <div id="watch"></div>
+      </section>
+
+      <details class="card widget">
+        <summary><span>Care circle</span><span class="widget-meta">3 people</span><span class="widget-chevron" aria-hidden="true"></span></summary>
+        <div class="widget-content">
+        <h2 id="h-people" style="margin-bottom:4px">Who gets alerts</h2>
+        <p class="hint">In this order. If nobody responds in 5 minutes, the next person is told.</p>
+        <div class="people">
+          <div class="person"><div class="av" style="background:var(--brand);color:#fff">You</div><div><b>You (daughter)</b><span>Telegram + this page</span></div></div>
+          <div class="person"><div class="av">K</div><div><b>Kevin (son)</b><span>Telegram, after 5 min</span></div></div>
+          <div class="person"><div class="av">N</div><div><b>Neighbour, #04-12</b><span>Phone call, after 10 min</span></div></div>
+        </div>
+        </div>
+      </details>
+
+      <details class="card widget honest">
+        <summary><span>About SilverGuard</span><span class="widget-meta">How it works</span><span class="widget-chevron" aria-hidden="true"></span></summary>
+        <div class="widget-content">
+        <p><b style="color:var(--ink)">What SilverGuard can and can't do.</b> It helps you notice a fall sooner. It is <b style="color:var(--ink)">not a medical device</b>: it can miss a fall, and it sometimes alerts when she has only sat down hard.</p>
+        <p>The watch's microphone only listens for about 15 seconds after a possible fall, to hear her answer. It is never on otherwise.</p>
+        </div>
+      </details>
+
+      <section class="card">
+        <details class="techall">
+          <summary>Technical details (for the care team)</summary>
+          <table class="ttable">
+            <caption>Live system, last 7 days</caption>
+            <tr><td>False alarms per day</td><td>0.14</td></tr>
+            <tr><td>Fall → caregiver alert (median)</td><td>20 s</td></tr>
+            <tr><td>Check-in reply processed in</td><td>3.1 s</td></tr>
+            <tr><td>Watch online</td><td>99.2%</td></tr>
+            <tr><td>Messages lost</td><td>3 of 10,482</td></tr>
+            <tr><td>Battery, full charge lasts</td><td>~31 h</td></tr>
+            <tr><td>Caregiver response (median)</td><td>2 min 10 s</td></tr>
+          </table>
+          <table class="ttable">
+            <caption>Device</caption>
+            <tr><td>Device / firmware</td><td>watch-01 · 0.9.2</td></tr>
+            <tr><td>Fall detector</td><td>3-stage, rf30 accel</td></tr>
+            <tr><td>Activity model</td><td>XGB + HMM, 30 s</td></tr>
+            <tr><td>Wi-Fi signal</td><td>−61 dBm</td></tr>
+            <tr><td>Boot / uptime</td><td>a1b2c3 · 14 h 03 m</td></tr>
+          </table>
+        </details>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status" style="position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1E2724;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center"></div>
+
+<script>
+/* ───────────── sample data (all placeholder) ───────────── */
+const ICON = {
+  warn:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+  check:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></svg>',
+  hand:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  off:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M19 12.9a10 10 0 0 0-2.2-1.6"/><path d="M12 20h.01"/></svg>',
+  phone:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>',
+  wrist:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#17695A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 6V2h6v4M9 18v4h6v-4"/></svg>',
+  wristOff:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A5300" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 6V2h6v4M9 18v4h6v-4"/><path d="M12 10v3"/><path d="M12 15.5h.01"/></svg>',
+  batt:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#17695A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><path d="M6 10v4M9.5 10v4M13 10v4"/></svg>',
+  wifi:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#17695A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.6a10 10 0 0 1 14 0"/><path d="M8.5 16.1a5 5 0 0 1 7 0"/><path d="M2 9a15 15 0 0 1 20 0"/><path d="M12 20h.01"/></svg>',
+};
+
+// Mock "now": Sat 6 Dec, 2:35 pm. Hours below count from midnight on Fri 5 Dec (so 38.5 = 2:30 pm Sat).
+const START = 14.583, END = 38.583;
+const SEG = [[14.583,15.5,'r'],[15.5,16.3,'m'],[16.3,18,'r'],[18,19,'m'],[19,22.5,'r'],[22.5,25.2,'s'],[25.2,25.35,'m'],
+  [25.35,27.8,'s'],[27.8,27.95,'m'],[27.95,30.5,'s'],[30.5,31.5,'m'],[31.5,33,'r'],[33,34.2,'m'],[34.2,36.5,'r'],
+  [36.5,37.2,'m'],[37.2,38.52,'r'],[38.52,38.583,'r']];
+const COLR = {s:'var(--asleep)', r:'var(--rest)', m:'var(--move)'};
+
+const EVENTS = [
+  { id:'today', title:'Possible fall', when:'Today, 2:31 pm',
+    said:null, saidNote:'No answer. The watch asked twice, in English and Mandarin.',
+    tech:{score:'0.87', peak:'3.4 g', turn:'79°', log:['2:31:03 pm  fall noticed on the watch','2:31:04 pm  "Are you okay?" (EN + 中文)','2:31:12 pm  no answer, asked again','2:31:22 pm  still no answer','2:31:23 pm  you were alerted on Telegram']}},
+  { id:'fri', title:'Possible fall', when:'Yesterday, 9:40 pm', status:'fa',
+    said:'I\'m fine, I just sat down too hard.', zh:'我没事，只是坐下太用力。',
+    note:{by:'Cleared automatically', text:'She said she was fine, so nobody was alerted.'},
+    tech:{score:'0.41', peak:'2.7 g', turn:'31°', log:['9:40:11 pm  fall noticed on the watch','9:40:12 pm  "Are you okay?"','9:40:19 pm  answer understood as "I\'m okay"','9:40:19 pm  no alert sent']}},
+  { id:'thu', title:'Didn\'t move for a long time', when:'Thu 4 Dec, 2:15 pm', status:'ok', statusText:'She was fine',
+    said:'I was having a nap.', note:{by:'Cleared automatically', text:'No movement for 52 min in the daytime; she answered the check-in.'},
+    tech:{score:'—', peak:'—', turn:'—', log:['1:23 pm  last movement','2:15 pm  52 min without movement → check-in','2:15 pm  answer understood as "I\'m okay"']}},
+  { id:'tue', title:'Possible fall', when:'Tue 2 Dec, 10:08 am', status:'ok', statusText:'Resolved by you',
+    said:'My knee hurts, I can\'t get up.',
+    note:{by:'Your note', text:'Slipped in the bathroom. Bruised right knee, no fracture. Seen by GP on 3 Dec. Non-slip mat ordered.'},
+    tech:{score:'0.80', peak:'4.1 g', turn:'92°', log:['10:08:02 am  fall noticed on the watch','10:08:10 am  answer understood as "needs help"','10:08:11 am  you were alerted on Telegram','10:10:21 am  you responded (2 min 10 s)']}},
+];
+
+const WEEK = [['Sun','30 Nov',205,1],['Mon','1 Dec',190,2],['Tue','2 Dec',160,3,true],['Wed','3 Dec',175,2],['Thu','4 Dec',198,1],['Fri','5 Dec',182,2,true],['Sat','Today',170,2,false,true]];
+const USUAL = [160,220], YMAX = 260;
+
+/* ───────────── state ───────────── */
+let state = 'alert', countdown = 225, timer = null, handledAt = null;
+
+function fmt(s){ return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+
+function heroHTML(){
+  if (state==='alert') return `
+    <div class="kicker">${ICON.warn} Needs you now</div>
+    <h2>Possible fall at 2:31 pm. Mdm Lim didn't answer.</h2>
+    <p class="lead">The watch felt a hard fall and asked her twice if she was okay. She hasn't moved since. She may need help, or the watch may have come off.</p>
+    <ul class="story">
+      <li><time>2:31 pm</time><span>Watch noticed a possible fall</span></li>
+      <li><time>2:31 pm</time><span>Asked "Are you okay?" in English and Mandarin. No answer</span></li>
+      <li><time>2:31 pm</time><span>Asked again, louder. No answer</span></li>
+      <li><time>2:31 pm</time><span>You were alerted on Telegram</span></li>
+    </ul>
+    <div class="actions">
+      <a class="btn call" href="#" onclick="toast('This would phone Mdm Lim (number set in Settings).');return false">${ICON.phone} Call Mdm Lim</a>
+      <button class="btn sec" onclick="setState('handling')">I'm handling it</button>
+      <button class="btn ghost" onclick="falseAlarm()">She's fine, it was a false alarm</button>
+    </div>
+    <div class="who">
+      <div><span class="tag sent">Alerted</span><span>You, at 2:31 pm</span></div>
+      <div><span class="tag wait" id="kevtag">Next</span><span id="kevtxt">Kevin will be alerted in <span class="count" id="cd">${fmt(countdown)}</span> unless someone taps "I'm handling it"</span></div>
+    </div>`;
+  if (state==='handling') return `
+    <div class="kicker">${ICON.hand} You're handling it</div>
+    <h2>You're looking after the 2:31 pm fall</h2>
+    <p class="lead">Kevin has been told you're on it, so he won't be alerted. When you know Mdm Lim is safe, mark it resolved and add what happened.</p>
+    <div class="actions">
+      <a class="btn call calm" href="#" onclick="toast('This would phone Mdm Lim.');return false">${ICON.phone} Call Mdm Lim</a>
+      <button class="btn sec" onclick="resolve()">She's safe: mark resolved</button>
+    </div>
+    <div class="who">
+      <div><span class="tag done">Handling</span><span>You, since ${handledAt||'2:33 pm'}</span></div>
+      <div><span class="tag done">Told</span><span>Kevin: "Your sister is handling it"</span></div>
+    </div>`;
+  if (state==='gone') return `
+    <div class="kicker">${ICON.off} Can't see Mdm Lim right now</div>
+    <h2>Her watch stopped sending 25 minutes ago</h2>
+    <p class="lead">Until it's back, <b>falls can't be noticed</b>. It's probably off her wrist, out of battery or out of Wi-Fi range, but please check on her.</p>
+    <ul class="story">
+      <li><time>2:10 pm</time><span>Last message from the watch. She was resting, battery 64%</span></li>
+      <li><time>2:20 pm</time><span>You were told on Telegram after 10 minutes of silence</span></li>
+    </ul>
+    <div class="actions">
+      <a class="btn call" style="background:var(--gone)" href="#" onclick="toast('This would phone Mdm Lim.');return false">${ICON.phone} Call Mdm Lim</a>
+      <button class="btn sec" onclick="toast('Tips: is the watch on her wrist? Is it charged? Is the home Wi-Fi on?')">What can I check?</button>
+    </div>`;
+  return `
+    <div class="kicker">${ICON.check} All is well</div>
+    <h2>Mdm Lim is okay</h2>
+    <p class="lead">Resting at home since 1:50 pm, after a walk this morning. Nothing needs you right now.</p>
+    <div class="actions" style="margin-top:14px">
+      <a class="btn call calm" style="flex:0 1 auto" href="#" onclick="toast('This would phone Mdm Lim.');return false">${ICON.phone} Call Mdm Lim</a>
+    </div>`;
+}
+
+function freshHTML(){
+  return state==='gone'
+    ? `<span class="dot off"></span><span><b>No data for 25 min</b><span class="long"> · last at 2:10 pm</span></span>`
+    : `<span class="dot"></span><span>Updated 30 s ago<span class="long"> · checks every 10 s</span></span>`;
+}
+
+function watchHTML(){
+  const gone = state==='gone';
+  return `
+    <div class="stat"><div class="ico ${gone?'warn':''}">${gone?ICON.wristOff:ICON.wrist}</div><div>
+      <b>${gone?'Not sending since 2:10 pm':'On her wrist and sending'}</b>
+      <span>${gone?'Check it is on and charged':'Last message 30 s ago'}</span></div></div>
+    <div class="stat"><div class="ico">${ICON.batt}</div><div style="flex:1">
+      <b>${gone?'Was 64% at 2:10 pm':'64%, about 20 hours left'}</b>
+      <span>${gone?'Should still have charge':'Charge it at bedtime as usual'}</span>
+      <div class="batt"><i style="width:64%"></i></div></div></div>
+    <div class="stat"><div class="ico ${gone?'warn':''}">${ICON.wifi}</div><div>
+      <b>${gone?'Home Wi-Fi: unknown':'Home Wi-Fi: good'}</b>
+      <span>${gone?'The watch may be out of range':'Alerts will reach you'}</span></div></div>`;
+}
+
+function evStatus(e){
+  if (e.id==='today'){
+    if (state==='alert') return '<span class="chip need">Needs you</span>';
+    if (state==='handling') return '<span class="chip hand">You\'re handling it</span>';
+    return e.fa ? '<span class="chip fa">False alarm</span>' : '<span class="chip ok">Resolved by you</span>';
+  }
+  return e.status==='fa' ? '<span class="chip fa">False alarm</span>' : `<span class="chip ok">${e.statusText}</span>`;
+}
+
+function smv(seed){
+  let p=[]; for(let i=0;i<=300;i++){const t=(i-150)/30;let g=1+0.05*Math.sin(i*0.9+seed)+0.04*Math.sin(i*2.3);
+    if(t>-0.6&&t<-0.05)g=1-0.7*Math.sin((t+0.6)/0.55*Math.PI);
+    if(t>=-0.05&&t<0.3)g=1+(seed+2)*0.6*Math.exp(-Math.pow((t-0.04)/0.08,2));
+    if(t>0.6)g=1+0.01*Math.sin(i); p.push(`${i},${100-g*20}`);}
+  return `<svg class="smv" viewBox="0 0 300 110" preserveAspectRatio="none" aria-label="Wrist acceleration around the event">
+    <line x1="0" x2="300" y1="50" y2="50" stroke="#C2410C" stroke-dasharray="4 3" stroke-width="1"/>
+    <polyline points="${p.join(' ')}" fill="none" stroke="#17695A" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function eventsHTML(){
+  return EVENTS.map((e,i)=>{
+    const open = e.id==='today' && (state==='alert'||state==='handling');
+    const said = e.said
+      ? `<p class="said">"${e.said}"${e.zh?`<span class="zh">Said in Mandarin: ${e.zh}</span>`:''}</p>`
+      : `<p class="said"><em>${e.saidNote}</em></p>`;
+    const note = e.note ? `<p class="enote"><b>${e.note.by}:</b> ${e.note.text}</p>` : '';
+    return `<article class="ev ${open?'open':''}">
+      <div class="ev-top"><div><h3>${e.title}</h3><div class="when">${e.when}</div></div>${evStatus(e)}</div>
+      ${said}${note}
+      <div class="ev-acts"><button class="link" onclick="toggleNote(${i})">${e.note&&e.note.by==='Your note'?'Edit note':'Add a note'}</button></div>
+      <div class="noteform" id="nf${i}"><label class="hint" for="ta${i}" style="margin:0">What happened? (seen by everyone in the care circle and handy for the doctor)</label>
+        <textarea id="ta${i}">${e.note&&e.note.by==='Your note'?e.note.text:''}</textarea>
+        <button class="btn sec" onclick="saveNote(${i})">Save note</button></div>
+      <details class="tech"><summary>Technical details (for the care team)</summary>
+        <div class="techgrid"><div>Model score<b>${e.tech.score}</b></div><div>Impact<b>${e.tech.peak}</b></div><div>Wrist turn<b>${e.tech.turn}</b></div></div>
+        ${e.tech.peak!=='—'?smv(i):''}
+        <pre class="techlog">${e.tech.log.join('\n')}</pre></details>
+    </article>`;}).join('');
+}
+
+function timeline(){
+  const bar = document.getElementById('tlbar'), span = END-START;
+  bar.innerHTML = SEG.map(([a,b,k])=>`<div style="width:${(b-a)/span*100}%;background:${COLR[k]}" title="${k}"></div>`).join('');
+  const tl = document.getElementById('tl'); tl.querySelectorAll('.flag').forEach(f=>f.remove());
+  [[21.667,'9:40 pm'],[38.517,'2:31 pm']].forEach(([h,l])=>{
+    const f=document.createElement('div'); f.className='flag'; f.style.left=((h-START)/span*100)+'%';
+    f.innerHTML=`<span>${l}</span><i></i>`; tl.appendChild(f); });
+  // keep the right-hand flag inside the card
+  const last = tl.querySelectorAll('.flag')[1]; last.style.transform='translateX(-85%)';
+}
+
+function week(){
+  const w=document.getElementById('week'); let h=`<div class="usual" style="bottom:${USUAL[0]/YMAX*100}%;height:${(USUAL[1]-USUAL[0])/YMAX*100}%"></div>`;
+  WEEK.forEach(([d,dt,m,n,fall,part])=>{ h+=`<div class="col7"><div class="b ${fall?'fall':''} ${part?'part':''}" style="height:${m/YMAX*100}%" title="${Math.floor(m/60)} h ${m%60} min"></div></div>`; });
+  w.innerHTML=h;
+  document.getElementById('days').innerHTML = WEEK.map(([d,dt,m])=>`<div>${d}<small>${Math.floor(m/60)}h${String(m%60).padStart(2,'0')}</small></div>`).join('');
+  document.getElementById('nights').innerHTML = WEEK.map(([d,dt,m,n],i)=>`<div>${i===0?'<small style="display:block;color:var(--ink3);font-size:12px">Up at night</small>':'<small style="display:block;font-size:12px">&nbsp;</small>'}<span>${n}×</span></div>`).join('');
+}
+
+function render(){
+  const hero=document.getElementById('hero'); hero.className='hero '+(state==='alert'?'alert':state==='handling'?'handling':state==='gone'?'gone':'fine');
+  hero.innerHTML=heroHTML();
+  document.getElementById('fresh').innerHTML=freshHTML();
+  document.getElementById('watch').innerHTML=watchHTML();
+  document.getElementById('events').innerHTML=eventsHTML();
+  document.querySelectorAll('.mock button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.state===state));
+}
+
+function setState(s){
+  if (s==='handling' && !handledAt) handledAt='2:33 pm';
+  if (s==='alert'){ countdown=225; handledAt=null; EVENTS[0].fa=false; }
+  state=s; render(); startTimer();
+}
+function startTimer(){
+  clearInterval(timer); if(state!=='alert') return;
+  timer=setInterval(()=>{ countdown=Math.max(0,countdown-1); const cd=document.getElementById('cd');
+    if(countdown===0){ clearInterval(timer); document.getElementById('kevtag').className='tag sent'; document.getElementById('kevtag').textContent='Alerted';
+      document.getElementById('kevtxt').textContent='Kevin, at 2:36 pm (nobody had responded)'; }
+    else if(cd) cd.textContent=fmt(countdown); },1000);
+}
+function falseAlarm(){ EVENTS[0].fa=true; EVENTS[0].note={by:'Your note',text:'False alarm: I called and she was fine.'}; state='fine'; render(); clearInterval(timer); toast('Marked as a false alarm. Kevin won\'t be alerted.'); }
+function resolve(){ EVENTS[0].fa=false; if(!EVENTS[0].note) EVENTS[0].note={by:'Your note',text:'Resolved: she was safe.'}; state='fine'; render(); toast('Marked resolved. Add a note so the doctor can see what happened.'); }
+function toggleNote(i){ document.getElementById('nf'+i).classList.toggle('on'); document.getElementById('ta'+i).focus(); }
+function saveNote(i){ const t=document.getElementById('ta'+i).value.trim(); if(t) EVENTS[i].note={by:'Your note',text:t}; render(); toast('Note saved.'); }
+let tt; function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.style.opacity=1; clearTimeout(tt); tt=setTimeout(()=>t.style.opacity=0,2600); }
+
+document.querySelectorAll('.mock button').forEach(b=>b.addEventListener('click',()=>setState(b.dataset.state)));
+timeline(); week(); render(); startTimer();
+</script>
+</body>
+</html>

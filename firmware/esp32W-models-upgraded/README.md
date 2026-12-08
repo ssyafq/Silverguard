@@ -2,7 +2,39 @@
 
 This is [`Esp32Watch_NewModel`](../Esp32Watch_NewModel/) 0.9 with **the upgraded fall pipeline ("P4 + score")
 running alongside today's**. Everything else (screen, touch check-in, speaker, mic, calibration, activity model,
-cloud streaming, laptop bridge) works as before. Firmware version: `esp32W-models-upgraded 1.0`.
+cloud streaming, laptop bridge) works as before. Firmware version: `esp32W-models-upgraded 1.2`.
+
+## Voice check-in on the cloud (1.2, 2026-12-07)
+
+After a fall the watch now runs the voice check-in **itself**, with the Cloud Run voice server
+(`silverguard-voice`, [`wifi_server.py`](../../Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py)). No laptop needed.
+
+```
+fall → alert tone + I'M OK / NEED HELP screen
+     → GET  /prompt/question  → plays "Are you okay?" (EN + ZH)
+     → POST /checkin          → streams 7 s of mic while recording → Whisper + Claude on the server
+     → plays the reply; "retry" → asks once more
+     → ok: back to monitoring   help / no reply: the server has sent the Telegram alert ("ALERT SENT!")
+```
+
+- **Buttons work throughout.** I'M OK (top half or BOOT) stops the audio and resumes; if it's tapped while recording,
+  the upload is cut off and the server drops that check-in (no alert). NEED HELP alerts at once.
+- **NEED HELP, the 30 s countdown and a failed check-in now alert through `POST /alert`** (reason `help_button`,
+  `no_answer` or `checkin_failed`). Before, without the laptop, they only printed a line and nobody was told. If
+  `/alert` fails, the screen says "Alert NOT sent - retrying" and it tries again every 15 s.
+- **Cold start:** the first request after a quiet spell waits up to 45 s (the server takes ~30 s to wake). The
+  screen shows "Connecting...", "Listening... speak now", "Thinking...". If the server can't be reached, the old
+  on-watch countdown takes over (a full 30 s from then).
+- **The laptop bridge only watches.** The watch prints `# voice: cloud ...` (at boot, on connect and before every
+  fall line); `watch_bridge.py` then shows the fall but doesn't run its own check-in, and during a fall alert the
+  watch refuses the laptop's play / record requests anyway. The bridge's manual mode (`--manual`) still works.
+- **Setup:** `VOICE_HOST` in `stream_config.h` (host only, e.g. `silverguard-voice-....a.run.app`). Without it the
+  watch behaves like 1.1. Needs the voice server from 2026-12-07 (with `/alert`).
+- **Serial lines:** `# voice: cloud check-in with ... (free heap .., largest block ..)`, `# voice: question played`,
+  `# voice: listening 7 s (attempt 1)`, `# voice: server -> reply=ok next=done (x s after the recording)`,
+  `# voice: /alert help_button -> sent`.
+- **Not yet:** the voice server has no device key (anyone with the URL can call `/checkin` and `/alert`; `/alert`
+  is limited to one per device per 30 s); the server isn't verified (`setInsecure`, as the ingest stream).
 
 ## What runs
 
@@ -105,18 +137,19 @@ watch ──HTTPS POST + device key──► Cloud Run "silverguard-ingest" ─�
 ```
 
 - **What is sent** (each is one small POST):
-  - still/moving **changes**, once the new state has held for 3 s (not every 0.5 s result);
+  - the **30 s activity level** (`sleep` / `sedentary` / `light` / `mvpa`, from the XGBoost + HMM model) whenever it **changes**, plus `trusted` (watch calibrated and axes set). It is the level the screen shows, so sleep counts as `sedentary` while `SHOW_SLEEP` is 0. **Since 1.1 (2026-12-07); still/moving is no longer sent** (it stays on the watch screen);
   - every **confirmed fall** at once, with score, peak g and wrist turn;
-  - a **heartbeat** every 60 s, so the dashboard can tell "still for an hour" from "watch off".
+  - a **heartbeat** every 60 s with the current level and `trusted`, so the dashboard can tell "resting for an hour" from "watch off".
 - **Offline:** messages wait in a queue (32) and go out in order when Wi-Fi is back. Failed sends retry after 1, 2, 4 ... up to 30 s. A wrong key (HTTP 401) or bad data (422) is dropped with a message, because retrying won't help.
 - **Doesn't slow the watch:** the HTTPS work runs in its own task on **core 0**; sampling and the fall pipeline stay on core 1 and only drop messages into the queue.
 - **Same Wi-Fi as the laptop link** (`wifi_config.h`). The laptop bridge, voice check-in and I'M OK work exactly as before, at the same time.
-- The code is `silverguard_stream.h`, the same file as in `streaming/firmware/` (it gained two opt-in switches: `STREAM_SKETCH_WIFI` to share the sketch's Wi-Fi, `STREAM_TASK_CORE` to pick the core). The hook lines in the sketch are marked `CLOUD:`.
-- **Not sent yet:** the 30 s activity levels, check-ins, battery. The ingest server only accepts `still` / `moving`, so the levels need a server change the team agrees on first (it changes the watch ↔ server format).
+- The code is `silverguard_stream.h`. Since 1.1 this copy **differs** from the ones in `streaming/firmware/` and `Esp32Watch_NewModel/`: it has `onLevel()` instead of `onHar()`. The hook lines in the sketch are marked `CLOUD:`.
+- **Needs the ingest server from 2026-12-07** (`streaming/server/main.py` accepts the four levels and `trusted`; it still accepts still/moving from older firmware). An older server refuses the levels with 422 and the watch drops them, so deploy the server first.
+- **Not sent yet:** check-ins, battery.
 
 **Setup:** copy `stream_config.example.h` to `stream_config.h` (git-ignored) and fill in `STREAM_URL` (ends in `/ingest`) and `STREAM_DEVICE_KEY`. Without that file the sketch still builds, and boot says `# cloud: OFF`. `CLOUD_STREAM 0` turns it off on purpose.
 
-**What it prints:** boot `# cloud: streaming to https://.../ingest as watch-01 ...`; every 10 s `# cloud: posted=.. failed=.. dropped=.. waiting=.. wifi=up`; on USB only, `# stream: ...` lines (Wi-Fi up/down, each change queued, send failures). **Check it worked:** `posted` goes up about once a minute with the watch still, and the dashboard's Right now card follows the watch.
+**What it prints:** boot `# cloud: streaming to https://.../ingest as watch-01 ...`; every 10 s `# cloud: posted=.. failed=.. dropped=.. waiting=.. wifi=up`; on USB only, `# stream: ...` lines (Wi-Fi up/down, each change queued, send failures). **Check it worked:** `posted` goes up about once a minute with the watch still, a `# stream: activity level -> ...` line appears when the 30 s level changes, and the dashboard's Right now card follows the watch.
 
 **Security:** anyone can POST to the ingest URL, so the device key is what stops fake data. The current key appeared in a screenshot: run `streaming/server/deploy.ps1 -Project silverguard-3cde2 -NewKey`, then paste the new key into `stream_config.h` and re-upload. The connection is encrypted, but the server's certificate isn't checked yet (`STREAM_ROOT_CA` in the config turns that on).
 

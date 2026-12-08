@@ -1,0 +1,5 @@
+window (s),alarm wait (s),Capture-24 false alarms per day,Capture-24 spikes left out (no data),falls
+1.5-10,10,234.9,2.7%,10 s model (measured)
+1.5-15,15,204.9,4.2%,not measurable: assumes they stay as still
+1.5-20,20,202.9,5.7%,not measurable: assumes they stay as still
+1.5-30,30,197.6,8.6%,not measurable: assumes they stay as still

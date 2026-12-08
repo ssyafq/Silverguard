@@ -9,6 +9,12 @@ Endpoints:
                           PCM spoken response with headers:
                               X-Reply: ok | help | none
                               X-Next:  done | retry
+                          If the watch cuts the upload off (the wearer tapped I'M OK), the
+                          check-in is dropped: no reply, no alert.
+  POST /alert?device_id=&reason=&score=
+                       -> Telegram alert to the caregiver without a voice reply, for the watch's
+                          buttons: reason = help_button | no_answer | checkin_failed.
+                          At most one per device every 30 s. Header X-Alert: sent | cooldown | not_sent
 
 Usage (local laptop test, same Wi-Fi as ESP32):
     python Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py --port 8000
@@ -40,6 +46,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from basestation.alerts import telegram  # noqa: E402
+from basestation.sync.firestore_events import FallLog, valid_event_id  # noqa: E402
 from basestation.sync.uploader import Cloud, new_id, now_iso  # noqa: E402
 from basestation.voice import listen, speak, understand  # noqa: E402
 from basestation.voice.settings import dashboard_config, voice_config  # noqa: E402
@@ -47,8 +54,31 @@ from basestation.voice.settings import dashboard_config, voice_config  # noqa: E
 AUDIO_RATE = 16_000
 _pcm_cache: dict[str, bytes] = {}
 _cloud: Cloud | None = None
+_fall_log: FallLog | None = None    # check-in results onto the fall's Firestore document (events/{boot-seq})
 _stt_lock = threading.Lock()
 _prompt_lock = threading.Lock()
+
+# POST /alert: why the watch is asking for help without a voice reply (text goes in the Telegram message)
+ALERT_REASONS = {
+    "help_button": "they tapped NEED HELP on the watch",
+    "no_answer": "no answer on the watch within 30 s",
+    "checkin_failed": "the voice check-in could not finish",
+}
+ALERT_COOLDOWN_S = 30               # one alert per device per 30 s (the URL is public: limits spam)
+_last_alert: dict[str, float] = {}
+_alert_lock = threading.Lock()
+
+
+def _recently_alerted(device_id: str) -> bool:
+    """True if this device's caregiver got an alert in the last ALERT_COOLDOWN_S."""
+    with _alert_lock:
+        return time.monotonic() - _last_alert.get(device_id, float("-inf")) < ALERT_COOLDOWN_S
+
+
+def _mark_alerted(device_id: str) -> None:
+    """Start the cooldown. Only after an alert really went out, so a failed one can be retried."""
+    with _alert_lock:
+        _last_alert[device_id] = time.monotonic()
 
 
 def _resample_to_16k_mono_pcm16(data: np.ndarray, samplerate: int) -> bytes:
@@ -94,7 +124,13 @@ def get_prompt_pcm(name: str) -> bytes:
         return pcm
 
 
-def send_caregiver_alert(why: str, heard: str, event_id: str) -> None:
+def _fall_event_id(qs: dict) -> str:
+    """The fall's Firestore id (boot-seq) sent by watch firmware 1.2+; "" if missing or malformed."""
+    event_id = qs.get("event_id", [""])[0]
+    return event_id if valid_event_id(event_id) else ""
+
+
+def send_caregiver_alert(why: str, heard: str, event_id: str, fall_event_id: str = "") -> bool:
     dash = dashboard_config()
     text = (
         f"⚠️ SilverGuard: possible fall at {datetime.now():%H:%M}, {why}."
@@ -109,10 +145,15 @@ def send_caregiver_alert(why: str, heard: str, event_id: str) -> None:
             event_id,
             "Caregiver alerted on Telegram" if sent else f"Telegram not sent ({info}); dashboard only",
         )
+    if _fall_log is not None and fall_event_id:
+        _fall_log.alerted(fall_event_id, why, sent, info)
     print(f"  [alert] {why} -> Telegram: {'SENT' if sent else info}")
+    return sent
 
 
 class WatchHandler(BaseHTTPRequestHandler):
+    timeout = 60   # seconds a read may wait: a watch that vanishes mid-upload can't hold a thread forever
+
     def log_message(self, fmt: str, *args) -> None:
         print(f"[{datetime.now():%H:%M:%S}] {self.address_string()} {fmt % args}")
 
@@ -143,8 +184,34 @@ class WatchHandler(BaseHTTPRequestHandler):
 
         self._send_bytes(404, b"not found", "text/plain")
 
+    def _handle_alert(self, parsed) -> None:
+        """POST /alert: the watch's buttons (or a failed check-in) ask for help without a voice reply."""
+        qs = parse_qs(parsed.query)
+        device_id = qs.get("device_id", ["watch-01"])[0][:40]
+        reason = qs.get("reason", [""])[0]
+        content_len = int(self.headers.get("Content-Length", "0") or 0)
+        if content_len > 0:
+            self.rfile.read(content_len)                      # no body expected: just drain it
+        if reason not in ALERT_REASONS:
+            self._send_bytes(400, f"reason must be one of {', '.join(ALERT_REASONS)}".encode(), "text/plain")
+            return
+        if _recently_alerted(device_id):
+            print(f"  [alert] device={device_id} reason={reason}: skipped, already alerted in the last {ALERT_COOLDOWN_S} s")
+            result = "cooldown"
+        else:
+            sent = send_caregiver_alert(ALERT_REASONS[reason], "", new_id(), _fall_event_id(qs))
+            if sent:
+                _mark_alerted(device_id)
+            result = "sent" if sent else "not_sent"
+            print(f"  [alert] device={device_id} reason={reason} -> {result}")
+        self._send_bytes(200, json.dumps({"alert": result}).encode(), "application/json",
+                         extra_headers={"X-Alert": result})
+
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
+        if parsed.path == "/alert":
+            self._handle_alert(parsed)
+            return
         if parsed.path != "/checkin":
             self._send_bytes(404, b"not found", "text/plain")
             return
@@ -154,9 +221,19 @@ class WatchHandler(BaseHTTPRequestHandler):
         device_id = qs.get("device_id", ["watch-01"])[0]
         attempt = int(qs.get("attempt", ["1"])[0])
         score = float(qs.get("score", ["0.0"])[0])
+        fall_event_id = _fall_event_id(qs)
 
         content_len = int(self.headers.get("Content-Length", "0"))
-        raw = self.rfile.read(content_len) if content_len > 0 else b""
+        try:
+            raw = self.rfile.read(content_len) if content_len > 0 else b""
+        except OSError:                                       # connection reset or read timeout
+            raw = b""
+        if content_len > 0 and len(raw) < content_len:
+            # The watch closed the upload early: the wearer tapped I'M OK (or the link dropped).
+            # Classifying the cut-off audio could raise a false alarm, so drop this check-in.
+            print(f"  [checkin] device={device_id} attempt={attempt} cut off by the watch after "
+                  f"{len(raw)}/{content_len} bytes: dropped, no alert")
+            return
         # Ensure even byte count for int16
         raw = raw[: len(raw) - (len(raw) % 2)]
         audio = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
@@ -219,9 +296,16 @@ class WatchHandler(BaseHTTPRequestHandler):
             })
             _cloud.step(event_id, f"Watch Wi-Fi check-in attempt {attempt}: heard “{transcript}” -> {reply}")
 
+        # Firestore: onto the fall the watch reported (before the alert, so the timeline reads in order)
+        if _fall_log is not None and fall_event_id:
+            _fall_log.checkin(fall_event_id, attempt=attempt, transcript=transcript, reply=reply,
+                              used_fallback=result.used_fallback, latency_s=time.perf_counter() - t0,
+                              llm_s=result.llm_s, next_action=next_action)
+
         if prompt_name == "alert":
             why = "asked for help" if reply == "help" else "no reply to check-in"
-            send_caregiver_alert(why, transcript, event_id)
+            if send_caregiver_alert(why, transcript, event_id, fall_event_id):
+                _mark_alerted(device_id)                       # a button /alert right after is a repeat
 
         response_pcm = get_prompt_pcm(prompt_name)
         print(
@@ -238,7 +322,7 @@ class WatchHandler(BaseHTTPRequestHandler):
 
 
 def _warmup() -> None:
-    """Pre-generate TTS prompts and load Whisper in the background after the HTTP port is bound."""
+    """Pre-generate the TTS prompts and load Whisper, before the HTTP port is opened."""
     try:
         print("Warming up: pre-generating 16 kHz PCM prompts (question, ok, alert)...")
         speak.prepare_all_lines()
@@ -254,7 +338,7 @@ def _warmup() -> None:
 
 
 def main() -> None:
-    global _cloud
+    global _cloud, _fall_log
     parser = argparse.ArgumentParser(description="SilverGuard Wi-Fi voice check-in server")
     parser.add_argument("--host", default="0.0.0.0", help="Bind address (default 0.0.0.0)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")), help="Port (default 8000 or $PORT)")
@@ -262,12 +346,20 @@ def main() -> None:
 
     _cloud = Cloud()
     print("Online dashboard:", "ON (Supabase)" if _cloud.enabled else "OFF")
+    _fall_log = FallLog()
+    print("Firestore log:   ", "ON (check-in results onto events/{boot-seq})" if _fall_log.enabled else "OFF")
     print("Telegram alerts: ", "ON" if telegram.is_configured() else "OFF")
 
-    # Bind the HTTP port immediately so Cloud Run's startup probe succeeds in <1 s
+    # Warm up BEFORE opening the port. Cloud Run sends no requests until the port is open, and it
+    # gives full CPU (startup boost) only until then: a background warm-up after the port opened
+    # stalled for lack of CPU, and a check-in arriving mid-warm-up crashed on a half-made prompt.
+    # Loading takes seconds; Cloud Run's default startup probe allows 240 s.
+    t0 = time.perf_counter()
+    _warmup()
+    print(f"Warm-up took {time.perf_counter() - t0:.1f}s")
+
     server = ThreadingHTTPServer((args.host, args.port), WatchHandler)
     print(f"\nSilverGuard Wi-Fi Server listening on http://{args.host}:{args.port}")
-    threading.Thread(target=_warmup, daemon=True).start()
     print("Waiting for ESP32-SpeakerWiFiVer check-ins (Ctrl+C to stop)...\n")
     try:
         server.serve_forever()

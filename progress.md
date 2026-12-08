@@ -6,7 +6,7 @@ The running record of **what exists in the project, block by block**, and **ever
 - `context.md` = design and decisions (the *why*).
 - `progress.md` = what has actually been built, file by file, and when it changed (the *what*).
 
-Last full review: **2026-11-17** (last change: 2026-12-06)
+Last full review: **2026-11-17** (last change: 2026-12-08)
 
 ---
 
@@ -26,8 +26,8 @@ Last full review: **2026-11-17** (last change: 2026-12-06)
 | 10 | Telegram caregiver alerts | Obj 3 | Done, bot set up in `.env` | `basestation/alerts/` |
 | 11 | Caregiver dashboard (Streamlit) | Obj 2 | Live on Cloud Run, reads Firestore (2026-12-04) | `basestation/dashboard/` |
 | 12 | Configuration, secrets, environment | All | Done | `basestation/config.yaml`, `.env.example`, `.streamlit/`, `requirements.txt` |
-| 13 | Tests | Obj 2/4 | 131 tests passing (as of 2026-12-04; run `pytest tests`) | `tests/` |
-| 14 | Evaluation (Obj 4) | Obj 4 | Not started (placeholder only) | `evaluation/` |
+| 13 | Tests | Obj 2/4 | 168 tests passing (as of 2026-12-08; run `pytest tests`) | `tests/` |
+| 14 | Evaluation (Obj 4) | Obj 4 | **Recording tools built 2026-12-08** (block 26); analysis not started | `evaluation/` |
 | 15 | Placeholders: detection, ingest, rules | n/a | Empty folders | `basestation/detection/`, `ingest/`, `rules/` |
 | 16 | Data folders | n/a | Empty in git (data is git-ignored) | `data/` |
 | 17 | Documentation | Obj 2 | Done | `context.md`, `docs/`, READMEs, `progress.md` |
@@ -39,6 +39,7 @@ Last full review: **2026-11-17** (last change: 2026-12-06)
 | 23 | Fall physics features (descent, impact, stillness) | Obj 2 | **Done 2026-12-06.** Confirmation stage: −38% false alarms on the 7 test people but −2.2 points falls → **fails the pre-set rule, not on the watch**; test people used up | `notebooks/fall/fall physics features/` |
 | 24 | Grid search of the stage 2 model (XGBoost, GPU) | Obj 2 | **Done 2026-12-06.** 96 settings; best −8% on windows, no gain in the pipeline → **no setting adopted** | `notebooks/fall/fall gridsearch/` |
 | 25 | Watch firmware with the upgraded fall pipeline (shadow mode) | Obj 2 | **Built 2026-12-06, not yet flashed.** V2 (P4 + score) runs beside today's pipeline and prints its verdict; today's still raises alarms. Gyro sign measured at calibration | `firmware/esp32W-models-upgraded/` |
+| 26 | Recording tools: test firmware + laptop recorder for our own recordings | Obj 4 | **Built 2026-12-08, not yet flashed.** Guided trials (sessions A–D from `protocol.json`), pre-flight checks, KEEP/REDO, daily-wear tags + "did you fall?"; laptop cuts trials, checks them on the spot, dashboard, Drive backup. Firmware compiles; 30 tests pass | `firmware/silverguard-recorder/`, `evaluation/recorder/` |
 
 ---
 
@@ -282,7 +283,7 @@ Last full review: **2026-11-17** (last change: 2026-12-06)
 ---
 
 ### Block 14. Evaluation (Obj 4)
-**Folder:** `evaluation/`, only `__init__.py`. **Not started.**
+**Folder:** `evaluation/`. **Recording tools built 2026-12-08** (`evaluation/recorder/`, see block 26); no analysis yet.
 To do: confusion matrix, fall recall and false alarms/h on our own recordings; fall → alert time; dialogue errors; usability (SUS); privacy check. Split by person/session only.
 
 ---
@@ -414,6 +415,10 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 | `02_physics_in_pipeline.ipynb` | Confirmation model (XGBoost, GPU) after or instead of stage 3, CV by person, pre-set pass rule. |
 | `03_confirmatory_test.ipynb` | One run on the 7 test people, fixed in advance. |
 
+**Part 8 (2026-12-08, longer stillness check):** 5 s −10%, 8–10 s worse; the datasets' volunteers get up after ~5 s, so this needs own recordings where the person stays down (`08_longer_after_window.ipynb`).
+
+**Part 7 (2026-12-08, Capture-24 as "not a fall"):** best version (3-class stage 2) cuts real-life false alarms only 216 → 196 per day at the same recall; not usable yet, the inputs are the limit (`07_capture24_hard_negatives.ipynb`).
+
 **Part 4 (stacking, CV only):** giving the confirmation model the stage 2 score makes P4 + score (instead of stage 3) catch 646/690 falls vs today's 620 at about today's false-alarm rate (41.8 vs 43.5 /h); to confirm on own recordings.
 
 **Result:** P2 (stillness, impact momentum, gyro-tracked descent) cuts false alarms by ~40% in CV and 38% on the test people, but loses 2.2 points of falls on the test people → **fails the ≤1-point rule; not put on the watch.** The test people are now used up. Also: the artifact "SilverGuard Fall Stages" (claude.ai, private) draws the three stages as a flowchart.
@@ -425,7 +430,93 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 **Next for blocks 22–24:** own watch recordings (Phase A) are now the only fair test; then real-life false alarms on Capture-24, training on merged/own data, monotonic constraints for the physics stage.
 
+---
+
+### Block 26. Recording tools: test firmware + laptop recorder
+**Folders:** `firmware/silverguard-recorder/`, `evaluation/recorder/` · **Status:** built 2026-12-08, not yet on the watch · README: `firmware/silverguard-recorder/README.md`
+
+| File | What it does |
+|---|---|
+| `evaluation/recorder/protocol.json` | The recording protocol: A sensor check (4), B staged falls (10 × 3), C hard non-falls (15 × 3), D daily wear (6 tags). Per trial: kind, hold-still seconds, seconds after GO, end cue, repeats, impact expected, hint. |
+| `evaluation/recorder/make_firmware_files.py` | Writes `protocol.h` (C tables + `PROTOCOL_HASH`) and `trial_prompts.h` (5 spoken cues, edge-tts, 97 KB) for the firmware. |
+| `firmware/silverguard-recorder/silverguard-recorder.ino` | Recorder 1.0. Same sensor setup, calibration, models and pipeline logic as `esp32W-models-upgraded` 1.2, always raw output, never alarms. Screens: setup (participant, wrist, 6 pre-flight checks, sessions), trial (START, < >, BACK), run (HOLD STILL countdown → 3-2-1 ticks → GO beep → end cue), review (KEEP / REDO + the laptop's check), daily (tags, WATCH OFF, STOP twice), "did you fall?" (when either pipeline fires during daily wear). Markers in the stream (`# TRIAL START/GO/STOP/KEEP/REDO/ABORT`, `# DAILY`, `# TAG`, `# LABEL`, `# STATE`). Output through a RAM ring (up to 96 KB, ~40 s) sent by a network task on core 0; cues from an audio task on core 0; screens drawn one piece per sample. mDNS `silverguard.local`, IP on the setup screen. `TOUCH_FLIP_X` in case touch x is mirrored. |
+| `firmware/silverguard-recorder/*.h` | Copies of the product sketch's sensor and model headers (checked identical by the tests) + generated `protocol.h`, `trial_prompts.h`. |
+| `evaluation/recorder/__main__.py` | `python -m evaluation.recorder [--host IP]`: link + session + dashboard (http://localhost:8766/) + Drive backup (auto-found) + keeps Windows awake. |
+| `evaluation/recorder/link.py` | TCP client: `!hello`, reads lines, reconnects forever (8 s of silence = dead link). |
+| `evaluation/recorder/parse.py` | Classifies lines (data, marker, event, status, header) and reads their fields. |
+| `evaluation/recorder/session.py` | Raw log of every line; cuts trials by marker (exact sample windows), writes trial CSVs (record.py format) + events files, `log.csv` (check, both pipelines' verdicts, caught/missed/false alarm, KEEP/REDO, notes), late events still reach their trial; daily wear streamed to its own CSV + markers; sends `!qc` to the watch; progress per participant. |
+| `evaluation/recorder/qc.py` | Per-trial checks: missing samples (>5 = bad), link lost (bad), rate off by >2%, 16 g clipping, moved during HOLD STILL (> 0.08 g), no impact on fall trials (< 2 g), not still in still trials. |
+| `evaluation/recorder/server.py`, `index.html` | Dashboard: link, battery, dropped/lost, live \|a\| plot, running trial, progress grid, pipeline events, trial table with notes; buttons send `!start` etc. |
+| `evaluation/recorder/split.py` | Rebuilds trials + log from a raw session log. |
+| `evaluation/recorder/system.py` | Keep Windows awake; find Google Drive; background backup copier. |
+| `tests/test_recorder.py` | 30 tests: shared headers identical, sensor constants equal, `protocol.h` up to date, parsing, checks, a fake watch through a whole trial (late events, REDO, abort, false alarm, daily wear, notes, re-split), the link with a reconnect, the dashboard. |
+
+**Not checked on the watch yet:** touch x direction, the link buffer size at boot, `dropped` = 0 while screens change and cues play, cue volume.
+
 ## Part C. Change log (newest first)
+
+### 2026-12-08: Recording tools: test firmware + laptop recorder (block 26)
+- Decision (user): a separate test firmware for recordings, with buttons on the watch to run and redo trials, instead of switching the product sketch into recording mode.
+- `firmware/silverguard-recorder/` (**new**): `silverguard-recorder.ino` 1.0 + copies of `esp32W-models-upgraded`'s 13 sensor/model headers + generated `protocol.h`, `trial_prompts.h` + `wifi_config.example.h`, `README.md`. Compiles (arduino-cli, ESP32S3 Dev Module, CDC on boot, Huge APP): 2,177,731 bytes (69%), globals 139,868 bytes (42%), no warnings. Not flashed.
+- `evaluation/recorder/` (**new**): `protocol.json`, `make_firmware_files.py`, `__main__.py`, `link.py`, `parse.py`, `session.py`, `qc.py`, `server.py`, `index.html`, `split.py`, `system.py`, `__init__.py`. Standard library only.
+- `tests/test_recorder.py` (**new**): 30 tests, all pass; whole suite 168 passed. Also run against a fake watch over TCP with the real program (hello, trial cut, check ok, both verdicts FALL, KEEP). Dashboard JavaScript syntax-checked with node.
+
+### 2026-12-08: Longer stillness check after the spike
+- `notebooks/fall/fall physics features/08_longer_after_window.ipynb`: **new**. Part 7's D with the confirmation's stillness measured over +1.5 s to +5 / 8 / 10 s (trained, GPU) and a 15–30 s rule-only what-if on Capture-24; same candidates in every comparison. **5 s: −10% Capture-24 false alarms (186 → 168 /day), recall same (passes); 8 s: +15%; 10 s: +28%; 15–30 s what-if ~200 /day.** Why: the fall datasets' volunteers get up (9% moving 1.5–3 s after the impact, 30% at 5–8 s), so keeping 99% of falls lets real arm movement through; the idea needs falls where the person stays down (own recordings). Also: the 99% confirmation rule costs a lot (out-of-fold picture ~69 /day at 90% recall vs 187); 1 /day not reached at any recall. `README.md` part 8, `results/08_*.csv`.
+
+### 2026-12-08: Fall model trained with Capture-24 as "not a fall"
+- `notebooks/fall/fall physics features/capture24.py`: **new**. Loads Capture-24, describes every 0.5 s window past 2.5 g once (8 stage 2 features, spike, turn, stillness after, activity level; cached in the git-ignored `processed/`), and replays the watch's 5 s lockout for any stage 2 model. Checked: identical to the part 6 simulator on 10 people, and the same 39,123 candidates over all 151. `.gitignore`: `processed/`.
+- `notebooks/fall/fall physics features/07_capture24_hard_negatives.ipynb`: **new**. Capture-24 people split into the 5 folds; fall data filtered at 20 Hz like Capture-24; accel-only confirmation (P3 + score). Pre-set rule: fewer false alarms per day (95% range below 0) and recall at most 2 points lower. **A (fall data only) 215.6 /day, recall 92.1%; B (+ Capture-24 in stage 2) 203.1; C (+ in the confirmation too) 213.0, not clear; D (3-class stage 2: fall / active / other) 195.5 /day (−20.1, −27.2 to −13.1), recall 93.6% → D wins, but only −9%: ~196 false alarms a day is still not usable.** The inputs (2.5 s window + 3 s after) don't separate real-life arm spikes from falls at 90 % / 99 % recall. Datasets still distinguishable (AUC 0.83). Next: stillness 10–30 s after the spike, the 30 s activity level as context, a false-alarm target first. `README.md` part 7, `results/07_*.csv`. GPU only, 3.7 min run.
+
+
+### 2026-12-07: Voice check-in results written to the fall's Firestore document
+- `basestation/sync/firestore_events.py` (**new**): `FallLog` adds to `events/{boot-seq}` (the document the ingest service created for the fall): `checkins[]` (t, attempt, transcript, reply, used_fallback, latency_s, llm_s: the shape `metrics.py` expects), `steps[]` timeline lines ("Voice check-in 1: heard “…” → ok", "Asking again", "Caregiver alerted on Telegram (…)", "Telegram alert NOT sent …"), `alerted_at`, and `status: false_alarm` + `resolved_at` when the reply is ok. Only `update()`, never creates the document (the ingest service's duplicate check relies on `create()`); if the fall isn't there yet it retries every 5 s for 60 s. Writes run in a background thread (the watch's reply isn't delayed). Step timestamps are taken at call time, 1 ms apart, so the timeline keeps its order. Off with `FIRESTORE_LOG=0` or without the package/credentials. The event id must match `^[A-Za-z0-9]{1,16}-\d{1,10}$`.
+- `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py`: reads `event_id` on `/checkin` and `/alert`; writes each check-in (before the alert, so the timeline reads in order) and each Telegram attempt. Boot line "Firestore log: ON/OFF". The legacy Supabase logging is left as it was (off).
+- `requirements.txt`: `google-cloud-firestore>=2.16` (the voice server's image installs this file). Same service account as the ingest service, which already has `roles/datastore.user`.
+- `basestation/dashboard/data.py`: `event_from_doc` also returns the document's `checkins`; `FirestoreSource.load()` passes them on (was a hard-coded empty list), so "what they said" and the check-in rows can show.
+- Firmware `esp32W-models-upgraded` (1.2): `sgstream::sendFall()` writes the fall's id (`boot_id-seq`) into `cv_event_id`; `/checkin` and `/alert` send it as `event_id`. Compiles (2,175,779 bytes), no warnings.
+- `tests/test_firestore_events.py` (**new**, fake Firestore): ok → false_alarm, retry → alert keeps it open, alert not sent, waits for a late fall, gives up without creating, bad ids write nothing, dashboard reads the check-ins back. 7 pass; all 177 tests pass.
+- **Deployed:** voice server `silverguard-voice-00014-bt5` (boot log "Firestore log: ON", warm-up 12.3 s); dashboard `silverguard-dashboard-00002-4qx` via `basestation/dashboard/deploy.ps1`. **Flashed** the watch (COM8, hash verified). Waiting for a fall test.
+
+### 2026-12-07: Watch runs the voice check-in with the Cloud Run voice server (watch 1.2 + /alert)
+- Decisions (user): the watch **always** uses the cloud voice server (the laptop bridge only watches); NEED HELP / countdown / failed check-in alert through a new `/alert` endpoint.
+- `firmware/esp32W-models-upgraded/esp32W-models-upgraded.ino` 1.2, lines marked `CLOUD VOICE:`: after a fall, `loop()` runs `cloudCheckIn()`: `GET /prompt/question` → speaker, `POST /checkin` streaming 7 s of ES7210 mic → play the reply, retry once if `X-Next: retry`. Taps checked throughout (I'M OK cuts the upload off; NEED HELP escalates). ok → resume; help / no reply → "ALERT SENT!" (the server alerted). Server unreachable → old 30 s countdown. `escalateHelp()` now calls `POST /alert` (`help_button` / `no_answer` / `checkin_failed`); on failure retries every 15 s. First request waits up to 45 s (cold start). Prints free heap before each check-in. During an alarm the watch refuses the laptop's `P`/`L`. `# voice: cloud` line in the header and before every fall line. Enum types replaced by `int` (Arduino's generated prototypes sit above the enums). Compiles: 2,175,111 bytes (69%), no warnings.
+- `stream_config.h` (local, git-ignored) and `stream_config.example.h`: `VOICE_HOST`. README: new "Voice check-in on the cloud" section.
+- `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py`: `POST /alert?device_id=&reason=&score=` → Telegram, header `X-Alert: sent | cooldown | not_sent`; 30 s cooldown per device, started only by an alert that really went out (also by a check-in alert). `/checkin` cut off by the watch (fewer bytes than Content-Length, or a reset) is dropped with no alert. Handler `timeout = 60` s. `send_caregiver_alert` returns whether it sent. Tested locally with Telegram and Claude off: bad reason 400, alert, cooldown, other device, cut-off upload dropped; cooldown re-tested with a fake Telegram (failed alert can be retried).
+- `basestation/voice/watch_bridge.py`: on a `# voice: cloud` line it stops running its own check-in on fall lines (prints a note at most once a minute). 30 related tests pass.
+- **Deployed** the voice server (`silverguard-voice-00013-56p`, 4 vCPU / 4 GiB kept; `/alert` with a bad reason → 400) and **flashed** 1.2 (self-tests PASS, `# voice: cloud check-in on ...` at boot). Note: Cloud Run's front end answers 411 to a POST without `Content-Length`; the watch always sends one.
+- **Fall test 1 (16:10, USB unplugged):** fall detected and streamed, but no request reached the voice server; the alarm ended before the log could be read (probably the touchscreen pressed by the bed = I'M OK).
+- **Fall test 2 (16:15, USB in):** fall detected (0.93) and streamed; check-in **failed to connect**: `free heap 55792, largest block 31732`, one second after the fall was queued for the ingest stream (its TLS handshake was using the memory). Countdown took over; at 16:15:54 `/alert checkin_failed -> sent`, server log `Telegram: SENT`. So the fallback works; the watch has room for one TLS handshake at a time.
+- **Fix (flashed):** `silverguard_stream.h` gets `idle()` and `hold(bool)` (the network task closes its TLS and stops sending while held; messages keep queueing). The sketch's `cloudCheckIn()` and `cvSendAlert()` wait for the stream to finish sending (the fall reaches the dashboard first, max 6 s), hold it, do their HTTPS, release it. `cvConnect()` tries 3 times, 1 s apart, printing the heap. Boot line now says "30 s activity level changes". Compiles: 2,175,683 bytes.
+- **Fall test 3 (16:22, USB in): works end to end.** Fall 16:22:56 → check-in started with `free heap 105696, largest block 40948` (stream paused) → question played 10.0 s → listening 7 s → server heard "I am okay, i'm fine." (en) → `reply=ok next=done` (server 7.5 s) → "ok" played → resumed monitoring. Whole check-in 32.1 s from the fall. No alert. Held messages went out after release (`posted` 3 → 5, `failed=0`).
+- **Found: the mic is quiet.** Server saw `rms=0.0054 peak=0.076` for clear speech, just above the server's silence threshold (`silence_rms: 0.005`), so softer speech could be treated as no reply. Next: raise `ES7210_MIC_GAIN` on the watch (or lower `silence_rms`).
+- Noted, not fixed: the Telegram message's time comes from `datetime.now()` on Cloud Run, which is UTC, not Singapore time.
+
+### 2026-12-07: Stream sends the 30 s activity level instead of still/moving (watch 1.1 + ingest server)
+- Decision (user): the dashboard stream drops still/moving and uses the 30 s XGBoost + HMM levels. Still/moving stays on the watch screen only. The stream sends the level **as the screen shows it** (sleep folded into sedentary while `SHOW_SLEEP` is 0), plus a `trusted` flag (`activityTrusted()`: calibrated and `AXES_DONE`).
+- `firmware/esp32W-models-upgraded/silverguard_stream.h`: `onHar()` replaced by `onLevel(level, trusted)`, queued only when the level or flag changes (no debounce: 30 s windows, HMM-smoothed). States `sleep` / `sedentary` / `light` / `mvpa`; activity and heartbeat messages carry `"trusted"`. This copy now differs from the ones in `streaming/firmware/` and `Esp32Watch_NewModel/` (still still/moving).
+- `esp32W-models-upgraded.ino`: 1.1. `onHar` call removed from `runModels`; `onLevel` called in `reportActivity` after the sleep folding; `STREAM_DETECTOR` = `sg_xgb_hmm_30s_esp32watch_v1.1`. `stream_config.example.h`: dropped `STREAM_CONFIRM_WINDOWS`. README streaming section updated.
+- `streaming/server/main.py`: accepts the four levels and an optional `trusted` (stored on the transition and as `state_trusted` on the device). Still/moving **still accepted**: older firmware attaches it to falls and heartbeats, so refusing it would make the server drop their fall events. `streaming/tests/test_ingest.py`: 7 new tests; 39 pass.
+- Dashboard: no change needed, `basestation/dashboard/data.py` already maps sleep / sedentary / light / mvpa.
+- Firmware **compiles** (arduino-cli, ESP32S3 Dev Module, USB CDC on boot, Huge APP): 2,154,735 bytes (68%), globals 42%, no errors or warnings from the changed code. **Flashed** to the watch on COM8 with arduino-cli (hash verified). First 75 s on serial: `# stream: activity level -> sedentary (not trusted yet)` after the first 30 s window, `posted` 0 → 2, `failed=0`. Firestore `devices/watch-01`: `state` sedentary, `state_trusted` false, `heartbeat_state` sedentary, new `boot_id`.
+- Ingest server **deployed** as `silverguard-ingest-00002-xdp` (DEVICE_KEYS, 1 vCPU / 512 MiB unchanged). Checked live with a wrong key, so nothing was written: `sedentary`, `mvpa`, `still` pass validation (401 on the key), `running` is refused (422). `/health` ok.
+
+### 2026-12-07: Voice server moved to 4 vCPU
+- Cloud Run setting only (no code change): `silverguard-voice` from 2 to 4 vCPU, memory still 4 GiB, revision `silverguard-voice-00012-nkh`. faster-whisper uses 4 CPU threads by default, which now matches.
+- Same fake-watch test ("Yes, I'm okay. I'm fine.", 3 runs): server time **8.3 s, 6.0 s, 5.9 s** (was 11.7 s, 10.0 s on 2 vCPU). All heard correctly, `ok`, no alert. Warm-up at startup unchanged (12.8 s). Costs about twice as much CPU per second of use.
+
+### 2026-12-07: Voice server loads Whisper before opening its port; fake-watch test on Cloud Run
+- `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py`: `main()` now runs `_warmup()` (make the 3 spoken clips, load Whisper) *before* opening the port, and prints how long it took. Before, it opened the port first and warmed up in a background thread: on Cloud Run that thread stalled for lack of CPU between requests, and a check-in arriving mid-warm-up could crash on a half-made clip (3 crashes in the logs). Cloud Run now sends no check-in until Whisper is loaded.
+- Checked locally (warm-up 3.8 s, then port opens, `/health` ok) and **deployed** as revision `silverguard-voice-00011-24b`: log shows "Warm-up took 12.4s" before "listening"; whole cold start (instance start → ready) about 30 s, down from the 126 s check-in on 4 Dec.
+- Fake-watch test (`test_wifi_server.py` with an edge-tts WAV, "Yes, I'm okay. I'm fine.", 4.3 s): heard correctly, `X-Reply=ok`, `X-Next=done`, no alert. Server time **11.7 s** (first check-in), **10.0 s** (second). The audio was sent in one go, so recording time is not in these numbers.
+- Same clip timed step by step on the laptop: Whisper (`small`, CPU, beam 1) 6.5–7.4 s, Claude 1.3–1.5 s. So Whisper is most of the 10 s; options: 4 vCPU, a faster model, or a cloud STT.
+
+### 2026-12-07: Whisper model built into the voice server's Docker image
+- `Melv-Codes/ESP32-SpeakerWiFiVer/Dockerfile`: at build time it reads `stt_model` from `basestation/config.yaml` and downloads that Whisper model into the image (`HF_HOME=/app/hf_cache`). `HF_HUB_OFFLINE=1` at run time, so the server loads the model from disk and never contacts Hugging Face. Why: Cloud Run logs showed a 126 s check-in after the server had been idle (cold start), mostly from downloading the model on startup. Only `config.yaml` is copied before the download, so code changes reuse the cached layer; changing `stt_model` rebuilds it. The image grows by ~480 MB for `small`.
+- Checked locally: the build command runs, and `small` loads with `HF_HUB_OFFLINE=1` in 4.8 s.
+- **Deployed** as revision `silverguard-voice-00010-vc7`, from a staging folder holding only the Dockerfile (at its root), `requirements.txt`, `basestation/` and `wifi_server.py`. The whole repo is too large for `--source .`, and the Dockerfile is not at the repo root. Cloud Build log shows `Downloading Whisper model: small -> /app/hf_cache/...`. CPU, memory, env var names (ANTHROPIC_API_KEY, TELEGRAM_*) and public access unchanged; `/health` returns ok. The local `basestation/voice/audio_cache/` went into the image too, so the three spoken clips were ready in 0.1 s at startup.
+- Seen after deploy: the log stops at "loading Whisper STT model..." with no error. Cloud Run gives almost no CPU between requests, so the background load stalls until a check-in arrives. Not fixed: load Whisper before opening the port, or deploy with `--no-cpu-throttling`.
+- Found while checking (not fixed): `silverguard-voice` *is* deployed (2 vCPU, 4 GiB, public `allUsers`), unlike what `context.md` says; it crashed 3 times serving `/prompt/question` during startup (clip not yet made); the watch reboots without alerting if the check-in fails; check-ins are not saved (`Online dashboard: OFF`).
 
 ### 2026-12-06: Prototype 5 replaced: day dial → questions
 - `basestation/dashboard/mockup/p5_day_dial.html`: **deleted**. The 24 h clock ring was too hard to read: you had to work out times from angles.

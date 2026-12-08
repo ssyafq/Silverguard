@@ -1,0 +1,5 @@
+window (s),alarm wait (s),falls compared,"recall, 3 s model","recall, this window","recall change (points, 95%)","Capture-24/day, 3 s model","Capture-24/day, this window",change per day (95%),change %,scripted false alarms (3 s -> this),Capture-24 spikes left out (no data),passes
+1.5-3,3,868,93.7%,93.7%,+0.0 (+0.0 to +0.0),187.2,187.2,+0.0 (+0.0 to +0.0),+0%,691 -> 691,0.5%,False
+1.5-5,5,811,93.3%,93.5%,+0.1 (-0.3 to +0.5),185.9,167.6,-18.3 (-28.2 to -10.2),-10%,574 -> 531,1.2%,True
+1.5-8,8,595,93.8%,93.8%,+0.0 (-0.5 to +0.5),184.1,210.8,+26.7 (+20.2 to +33.6),+15%,481 -> 554,2.1%,False
+1.5-10,10,382,90.6%,91.1%,+0.5 (+0.0 to +1.4),182.9,234.9,+52.0 (+42.1 to +62.7),+28%,344 -> 378,2.7%,False
