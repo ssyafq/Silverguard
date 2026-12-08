@@ -26,7 +26,7 @@ Last full review: **2026-11-17** (last change: 2026-12-08)
 | 10 | Telegram caregiver alerts | Obj 3 | Done, bot set up in `.env` | `basestation/alerts/` |
 | 11 | Caregiver dashboard (Streamlit) | Obj 2 | Live on Cloud Run, reads Firestore (2026-12-04) | `basestation/dashboard/` |
 | 12 | Configuration, secrets, environment | All | Done | `basestation/config.yaml`, `.env.example`, `.streamlit/`, `requirements.txt` |
-| 13 | Tests | Obj 2/4 | 168 tests passing (as of 2026-12-08; run `pytest tests`) | `tests/` |
+| 13 | Tests | Obj 2/4 | 168 tests passing (as of 2026-12-08; run `pytest` from the project root) | `tests/` |
 | 14 | Evaluation (Obj 4) | Obj 4 | **Recording tools built 2026-12-08** (block 26); analysis not started | `evaluation/` |
 | 15 | Placeholders: detection, ingest, rules | n/a | Empty folders | `basestation/detection/`, `ingest/`, `rules/` |
 | 16 | Data folders | n/a | Empty in git (data is git-ignored) | `data/` |
@@ -454,6 +454,9 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 **Not checked on the watch yet:** touch x direction, the link buffer size at boot, `dropped` = 0 while screens change and cues play, cue volume.
 
 ## Part C. Change log (newest first)
+
+### 2026-12-08: Plain `pytest` from the project root works
+- `pytest.ini` (**new**): `testpaths = tests`. A bare `pytest` also collected `mic_test.py` (in `Melv-Codes/ESP32-SpeakerUSBVer/` and `firmware/FinalPrototype/`; pytest takes `*_test.py` as tests), which parses the command line on import and stopped the run. Now `pytest` = `pytest tests`: 168 passed.
 
 ### 2026-12-08: Recording tools: test firmware + laptop recorder (block 26)
 - Decision (user): a separate test firmware for recordings, with buttons on the watch to run and redo trials, instead of switching the product sketch into recording mode.
