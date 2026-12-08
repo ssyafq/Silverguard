@@ -1,0 +1,5 @@
+window (s),best recall possible,false alarms/day at recall 90%,false alarms/day at recall 85%,false alarms/day at recall 80%,false alarms/day at recall 70%
+1.5-3,94.5%,68.8,40.4,26.0,12.8
+1.5-5,94.2%,81.6,45.3,29.2,13.9
+1.5-8,94.5%,121.3,71.7,48.9,24.0
+1.5-10,91.6%,185.0,102.2,72.8,33.5

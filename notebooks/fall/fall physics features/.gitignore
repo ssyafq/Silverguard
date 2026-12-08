@@ -2,3 +2,5 @@ __pycache__/
 .ipynb_checkpoints/
 # laptop test build of the watch code (remade by export_upgraded_models.py)
 export/
+# Capture-24 spikes described once (remade by capture24.triggered)
+processed/
