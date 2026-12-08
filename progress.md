@@ -26,8 +26,8 @@ Last full review: **2026-11-17** (last change: 2026-12-08)
 | 10 | Telegram caregiver alerts | Obj 3 | Done, bot set up in `.env` | `basestation/alerts/` |
 | 11 | Caregiver dashboard (Streamlit) | Obj 2 | Live on Cloud Run, reads Firestore (2026-12-04) | `basestation/dashboard/` |
 | 12 | Configuration, secrets, environment | All | Done | `basestation/config.yaml`, `.env.example`, `.streamlit/`, `requirements.txt` |
-| 13 | Tests | Obj 2/4 | 131 tests passing (as of 2026-12-04; run `pytest tests`) | `tests/` |
-| 14 | Evaluation (Obj 4) | Obj 4 | Not started (placeholder only) | `evaluation/` |
+| 13 | Tests | Obj 2/4 | 168 tests passing (as of 2026-12-08; run `pytest tests`) | `tests/` |
+| 14 | Evaluation (Obj 4) | Obj 4 | **Recording tools built 2026-12-08** (block 26); analysis not started | `evaluation/` |
 | 15 | Placeholders: detection, ingest, rules | n/a | Empty folders | `basestation/detection/`, `ingest/`, `rules/` |
 | 16 | Data folders | n/a | Empty in git (data is git-ignored) | `data/` |
 | 17 | Documentation | Obj 2 | Done | `context.md`, `docs/`, READMEs, `progress.md` |
@@ -39,6 +39,7 @@ Last full review: **2026-11-17** (last change: 2026-12-08)
 | 23 | Fall physics features (descent, impact, stillness) | Obj 2 | **Done 2026-12-06.** Confirmation stage: −38% false alarms on the 7 test people but −2.2 points falls → **fails the pre-set rule, not on the watch**; test people used up | `notebooks/fall/fall physics features/` |
 | 24 | Grid search of the stage 2 model (XGBoost, GPU) | Obj 2 | **Done 2026-12-06.** 96 settings; best −8% on windows, no gain in the pipeline → **no setting adopted** | `notebooks/fall/fall gridsearch/` |
 | 25 | Watch firmware with the upgraded fall pipeline (shadow mode) | Obj 2 | **Built 2026-12-06, not yet flashed.** V2 (P4 + score) runs beside today's pipeline and prints its verdict; today's still raises alarms. Gyro sign measured at calibration | `firmware/esp32W-models-upgraded/` |
+| 26 | Recording tools: test firmware + laptop recorder for our own recordings | Obj 4 | **Built 2026-12-08, not yet flashed.** Guided trials (sessions A–D from `protocol.json`), pre-flight checks, KEEP/REDO, daily-wear tags + "did you fall?"; laptop cuts trials, checks them on the spot, dashboard, Drive backup. Firmware compiles; 30 tests pass | `firmware/silverguard-recorder/`, `evaluation/recorder/` |
 
 ---
 
@@ -282,7 +283,7 @@ Last full review: **2026-11-17** (last change: 2026-12-08)
 ---
 
 ### Block 14. Evaluation (Obj 4)
-**Folder:** `evaluation/`, only `__init__.py`. **Not started.**
+**Folder:** `evaluation/`. **Recording tools built 2026-12-08** (`evaluation/recorder/`, see block 26); no analysis yet.
 To do: confusion matrix, fall recall and false alarms/h on our own recordings; fall → alert time; dialogue errors; usability (SUS); privacy check. Split by person/session only.
 
 ---
@@ -429,7 +430,36 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 **Next for blocks 22–24:** own watch recordings (Phase A) are now the only fair test; then real-life false alarms on Capture-24, training on merged/own data, monotonic constraints for the physics stage.
 
+---
+
+### Block 26. Recording tools: test firmware + laptop recorder
+**Folders:** `firmware/silverguard-recorder/`, `evaluation/recorder/` · **Status:** built 2026-12-08, not yet on the watch · README: `firmware/silverguard-recorder/README.md`
+
+| File | What it does |
+|---|---|
+| `evaluation/recorder/protocol.json` | The recording protocol: A sensor check (4), B staged falls (10 × 3), C hard non-falls (15 × 3), D daily wear (6 tags). Per trial: kind, hold-still seconds, seconds after GO, end cue, repeats, impact expected, hint. |
+| `evaluation/recorder/make_firmware_files.py` | Writes `protocol.h` (C tables + `PROTOCOL_HASH`) and `trial_prompts.h` (5 spoken cues, edge-tts, 97 KB) for the firmware. |
+| `firmware/silverguard-recorder/silverguard-recorder.ino` | Recorder 1.0. Same sensor setup, calibration, models and pipeline logic as `esp32W-models-upgraded` 1.2, always raw output, never alarms. Screens: setup (participant, wrist, 6 pre-flight checks, sessions), trial (START, < >, BACK), run (HOLD STILL countdown → 3-2-1 ticks → GO beep → end cue), review (KEEP / REDO + the laptop's check), daily (tags, WATCH OFF, STOP twice), "did you fall?" (when either pipeline fires during daily wear). Markers in the stream (`# TRIAL START/GO/STOP/KEEP/REDO/ABORT`, `# DAILY`, `# TAG`, `# LABEL`, `# STATE`). Output through a RAM ring (up to 96 KB, ~40 s) sent by a network task on core 0; cues from an audio task on core 0; screens drawn one piece per sample. mDNS `silverguard.local`, IP on the setup screen. `TOUCH_FLIP_X` in case touch x is mirrored. |
+| `firmware/silverguard-recorder/*.h` | Copies of the product sketch's sensor and model headers (checked identical by the tests) + generated `protocol.h`, `trial_prompts.h`. |
+| `evaluation/recorder/__main__.py` | `python -m evaluation.recorder [--host IP]`: link + session + dashboard (http://localhost:8766/) + Drive backup (auto-found) + keeps Windows awake. |
+| `evaluation/recorder/link.py` | TCP client: `!hello`, reads lines, reconnects forever (8 s of silence = dead link). |
+| `evaluation/recorder/parse.py` | Classifies lines (data, marker, event, status, header) and reads their fields. |
+| `evaluation/recorder/session.py` | Raw log of every line; cuts trials by marker (exact sample windows), writes trial CSVs (record.py format) + events files, `log.csv` (check, both pipelines' verdicts, caught/missed/false alarm, KEEP/REDO, notes), late events still reach their trial; daily wear streamed to its own CSV + markers; sends `!qc` to the watch; progress per participant. |
+| `evaluation/recorder/qc.py` | Per-trial checks: missing samples (>5 = bad), link lost (bad), rate off by >2%, 16 g clipping, moved during HOLD STILL (> 0.08 g), no impact on fall trials (< 2 g), not still in still trials. |
+| `evaluation/recorder/server.py`, `index.html` | Dashboard: link, battery, dropped/lost, live \|a\| plot, running trial, progress grid, pipeline events, trial table with notes; buttons send `!start` etc. |
+| `evaluation/recorder/split.py` | Rebuilds trials + log from a raw session log. |
+| `evaluation/recorder/system.py` | Keep Windows awake; find Google Drive; background backup copier. |
+| `tests/test_recorder.py` | 30 tests: shared headers identical, sensor constants equal, `protocol.h` up to date, parsing, checks, a fake watch through a whole trial (late events, REDO, abort, false alarm, daily wear, notes, re-split), the link with a reconnect, the dashboard. |
+
+**Not checked on the watch yet:** touch x direction, the link buffer size at boot, `dropped` = 0 while screens change and cues play, cue volume.
+
 ## Part C. Change log (newest first)
+
+### 2026-12-08: Recording tools: test firmware + laptop recorder (block 26)
+- Decision (user): a separate test firmware for recordings, with buttons on the watch to run and redo trials, instead of switching the product sketch into recording mode.
+- `firmware/silverguard-recorder/` (**new**): `silverguard-recorder.ino` 1.0 + copies of `esp32W-models-upgraded`'s 13 sensor/model headers + generated `protocol.h`, `trial_prompts.h` + `wifi_config.example.h`, `README.md`. Compiles (arduino-cli, ESP32S3 Dev Module, CDC on boot, Huge APP): 2,177,731 bytes (69%), globals 139,868 bytes (42%), no warnings. Not flashed.
+- `evaluation/recorder/` (**new**): `protocol.json`, `make_firmware_files.py`, `__main__.py`, `link.py`, `parse.py`, `session.py`, `qc.py`, `server.py`, `index.html`, `split.py`, `system.py`, `__init__.py`. Standard library only.
+- `tests/test_recorder.py` (**new**): 30 tests, all pass; whole suite 168 passed. Also run against a fake watch over TCP with the real program (hello, trial cut, check ok, both verdicts FALL, KEEP). Dashboard JavaScript syntax-checked with node.
 
 ### 2026-12-08: Longer stillness check after the spike
 - `notebooks/fall/fall physics features/08_longer_after_window.ipynb`: **new**. Part 7's D with the confirmation's stillness measured over +1.5 s to +5 / 8 / 10 s (trained, GPU) and a 15–30 s rule-only what-if on Capture-24; same candidates in every comparison. **5 s: −10% Capture-24 false alarms (186 → 168 /day), recall same (passes); 8 s: +15%; 10 s: +28%; 15–30 s what-if ~200 /day.** Why: the fall datasets' volunteers get up (9% moving 1.5–3 s after the impact, 30% at 5–8 s), so keeping 99% of falls lets real arm movement through; the idea needs falls where the person stays down (own recordings). Also: the 99% confirmation rule costs a lot (out-of-fold picture ~69 /day at 90% recall vs 187); 1 /day not reached at any recall. `README.md` part 8, `results/08_*.csv`.

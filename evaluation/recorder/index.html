@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SilverGuard recorder</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f4f3ef; --panel: #ffffff; --ink: #1d1f22; --muted: #6b6f76; --line: #e2e0da;
+    --ok: #1f8a4c; --warn: #b7791f; --bad: #c0392b; --info: #2c5d8f; --hold: #b7791f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding: 10px 18px;
+           background: #1d1f22; color: #f4f3ef; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; letter-spacing: .02em; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
+          background: #34373c; font-size: 13px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #888; }
+  .dot.ok { background: #3ccf7a; } .dot.warn { background: #f0b429; } .dot.bad { background: #ef5350; }
+  #alerts div { background: #fdecea; border-left: 4px solid var(--bad); padding: 8px 14px; margin: 10px 18px 0; }
+  main { display: grid; grid-template-columns: minmax(380px, 1.1fr) minmax(320px, 1fr); gap: 14px; padding: 14px 18px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 8px; }
+  .wide { grid-column: 1 / -1; }
+  canvas { width: 100%; height: 170px; display: block; }
+  #trial .big { font-size: 34px; font-weight: 700; letter-spacing: .01em; }
+  #trial .phase-hold { color: var(--hold); } #trial .phase-go { color: var(--ok); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button.primary { background: var(--ok); color: #fff; border-color: var(--ok); }
+  button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+  button:active { transform: translateY(1px); }
+  .muted { color: var(--muted); }
+  .grid-session { margin-bottom: 10px; }
+  .grid-session b { display: block; margin-bottom: 4px; }
+  .trow { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 2px 0; border-bottom: 1px dashed var(--line); }
+  .boxes { display: flex; gap: 3px; }
+  .box { width: 16px; height: 16px; border-radius: 3px; background: #e6e3dc; }
+  .box.keep { background: var(--ok); } .box.pending { background: #9fb9d6; }
+  .redo { color: var(--bad); font-size: 12px; margin-left: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+  .qc-ok { color: var(--ok); font-weight: 600; } .qc-warn { color: var(--warn); font-weight: 600; }
+  .qc-bad, .qc-abort { color: var(--bad); font-weight: 600; }
+  .out-caught, .out-ok { color: var(--ok); } .out-missed, .out-false_alarm { color: var(--bad); font-weight: 600; }
+  td input { width: 100%; font: inherit; padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px; }
+  .status-keep { color: var(--ok); } .status-redo, .status-abort { color: var(--bad); } .status-pending { color: var(--info); }
+  #events li { list-style: none; padding: 2px 0; border-bottom: 1px dotted var(--line); }
+  #events ul { margin: 0; padding: 0; max-height: 170px; overflow: auto; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>SilverGuard recorder</h1>
+  <span class="pill"><span id="linkdot" class="dot"></span><span id="link">-</span></span>
+  <span class="pill" id="watch">watch: -</span>
+  <span class="pill" id="batt">battery -</span>
+  <span class="pill" id="health">-</span>
+  <span class="pill" id="backup">backup -</span>
+</header>
+<div id="alerts"></div>
+<main>
+  <section>
+    <h2>Live |a| (last 10 s)</h2>
+    <canvas id="plot" width="800" height="170"></canvas>
+    <div class="muted" id="plotinfo"></div>
+  </section>
+  <section id="trial">
+    <h2>Trial</h2>
+    <div id="trialbody" class="muted">No trial running.</div>
+    <div class="controls">
+      <button onclick="cmd('prev')">&larr; Prev</button>
+      <button class="primary" onclick="cmd('start')">Start</button>
+      <button onclick="cmd('next')">Next &rarr;</button>
+      <button class="danger" onclick="cmd('abort')">Abort</button>
+      <button class="primary" onclick="cmd('keep')">Keep</button>
+      <button class="danger" onclick="cmd('redo')">Redo</button>
+    </div>
+    <div class="muted" id="cmdinfo" style="margin-top:6px">The watch's own buttons do the same.</div>
+  </section>
+  <section>
+    <h2 id="progtitle">Progress</h2>
+    <div id="progress" class="muted">Pick a participant on the watch.</div>
+  </section>
+  <section>
+    <h2>Pipeline events</h2>
+    <div id="daily"></div>
+    <div id="events"><ul></ul></div>
+  </section>
+  <section class="wide">
+    <h2>Trials (newest first): notes are saved to log.csv</h2>
+    <table>
+      <thead><tr><th>tid</th><th>P</th><th>trial</th><th>rep</th><th>check</th><th>reasons</th><th>today</th>
+        <th>V2</th><th>status</th><th style="width:28%">notes</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+    <div class="muted" id="paths" style="margin-top:8px"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+let editing = null;
+
+async function cmd(c) {
+  const r = await fetch("/cmd", {method: "POST", body: JSON.stringify({cmd: c})}).then((r) => r.json()).catch(() => ({ok: false}));
+  $("cmdinfo").textContent = r.ok ? `Sent "${c}" to the watch.` : `Could not send "${c}" (watch not connected?).`;
+}
+
+async function saveNote(tid, el) {
+  editing = null;
+  const r = await fetch("/note", {method: "POST", body: JSON.stringify({tid, text: el.value})}).then((r) => r.json());
+  el.style.borderColor = r.ok ? "#1f8a4c" : "#c0392b";
+}
+
+function drawPlot(mags) {
+  const c = $("plot"), g = c.getContext("2d"), W = c.width, H = c.height;
+  g.clearRect(0, 0, W, H);
+  const top = 4;                                  // g at the top of the plot
+  const y = (v) => H - 14 - (Math.min(v, top) / top) * (H - 22);
+  g.strokeStyle = "#e2e0da"; g.fillStyle = "#6b6f76"; g.font = "11px Segoe UI";
+  for (const v of [0, 1, 2, 3, 4]) { g.beginPath(); g.moveTo(28, y(v)); g.lineTo(W, y(v)); g.stroke(); g.fillText(v + " g", 0, y(v) + 4); }
+  g.strokeStyle = "#c0392b"; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(28, y(2.5)); g.lineTo(W, y(2.5)); g.stroke(); g.setLineDash([]);
+  if (!mags.length) return;
+  const i0 = mags[0][0], span = Math.max(mags[mags.length - 1][0] - i0, 1);
+  g.strokeStyle = "#2c5d8f"; g.lineWidth = 1.6; g.beginPath();
+  mags.forEach(([i, v], k) => { const x = 28 + ((i - i0) / span) * (W - 30); k ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
+  g.stroke(); g.lineWidth = 1;
+  const peak = Math.max(...mags.map((m) => m[1]));
+  $("plotinfo").textContent = `peak ${peak.toFixed(2)} g in the last 10 s · dashed line = 2.5 g trigger`;
+}
+
+function render(s) {
+  const L = s.link || {};
+  $("linkdot").className = "dot " + (L.connected ? (s.data_age_s !== null && s.data_age_s < 3 ? "ok" : "warn") : "bad");
+  $("link").textContent = L.connected ? `connected ${L.address}` + (L.connections > 1 ? ` (${L.connections - 1} reconnects)` : "")
+                                      : `not connected: ${L.last_error || "trying " + L.host}`;
+  const st = s.status || {}, ws = s.watch_state || {};
+  $("watch").textContent = s.firmware ? `${(s.firmware || "").split(" (")[0]} · protocol ${s.watch_protocol || "?"}` : "watch: no header yet";
+  $("batt").textContent = st.batt ? `battery ${st.batt}${st.charging === "1" ? " +" : ""}` : "battery -";
+  $("health").textContent = st.sent ? `dropped ${st.dropped} · lost lines ${st.lost_lines} · gaps seen ${s.gaps}` : "no status yet";
+  const B = s.backup || {};
+  $("backup").textContent = B.target ? `backup ${B.copied} files${B.last_error ? " · ERROR " + B.last_error : ""}` : "backup OFF";
+  $("alerts").innerHTML = (s.alerts || []).map((a) => `<div>${esc(a)}</div>`).join("");
+  drawPlot(s.mags || []);
+
+  const cur = s.current;
+  if (cur) {
+    $("trialbody").innerHTML = `<div class="big phase-${cur.phase}">${cur.phase === "hold" ? "HOLD STILL" : "GO"} · ${cur.seconds_left.toFixed(0)} s</div>
+      <div>${esc(cur.trial)} · repeat ${esc(cur.rep)} · tid ${cur.tid} · ${cur.samples} samples</div>`;
+  } else {
+    $("trialbody").innerHTML = `<div class="muted">No trial running.</div>
+      <div class="kv"><span>watch screen</span><b>${esc(ws.screen || "-")}</b><span>participant</span><b>P${esc(ws.p || "-")} · ${ws.wrist === "R" ? "right" : ws.wrist === "L" ? "left" : "-"} wrist</b>
+      <span>session / trial</span><b>${esc(ws.session || "-")} · ${esc(ws.trial || "-")}</b></div>`;
+  }
+
+  $("progtitle").textContent = ws.p ? `Progress: P${ws.p}` : "Progress";
+  if ((s.progress || []).length) {
+    $("progress").innerHTML = s.progress.map((sess) => `<div class="grid-session"><b>${esc(sess.id)} · ${esc(sess.name)}</b>` +
+      sess.trials.map((t) => {
+        let boxes = "";
+        for (let k = 0; k < t.repeats; k++) boxes += `<span class="box ${k < t.keep ? "keep" : k < t.keep + t.pending ? "pending" : ""}"></span>`;
+        return `<div class="trow"><span>${esc(t.label)}${t.redo ? `<span class="redo">${t.redo} redo</span>` : ""}</span><span class="boxes">${boxes}</span></div>`;
+      }).join("") + `</div>`).join("");
+  }
+
+  const d = s.daily;
+  $("daily").innerHTML = d ? `<div class="kv" style="margin-bottom:8px"><span>daily wear</span><b>${d.minutes} min · tag ${esc(d.tag || "-")}</b>
+      <span>pipeline falls</span><b>today ${d.falls.today} · V2 ${d.falls.v2}</b><span>answers</span><b>${esc(JSON.stringify(d.answers))}</b></div>` : "";
+  $("events").querySelector("ul").innerHTML = (s.events || []).slice().reverse().map((e) =>
+    `<li><span class="muted">${esc(e.t.slice(11))}</span> <b>${esc(e.name)}</b> at ${e.index} ${e.score != null ? "· score " + e.score : ""}${e.confirm != null ? " · confirm " + e.confirm : ""}</li>`).join("")
+    || `<li class="muted">none yet</li>`;
+
+  if (editing === null) {
+    $("log").innerHTML = (s.log || []).map((r) => `<tr>
+      <td>${esc(r.tid)}</td><td>${esc(r.participant)}</td><td>${esc(r.trial)}</td><td>${esc(r.rep)}</td>
+      <td class="qc-${esc(r.qc)}">${esc(r.qc)}</td><td>${esc(r.qc_reasons)}</td>
+      <td class="out-${esc(r.outcome_today)}">${esc(r.today)}</td><td class="out-${esc(r.outcome_v2)}">${esc(r.v2)}</td>
+      <td class="status-${esc(r.status)}">${esc(r.status)}${r.redo_reason ? " (" + esc(r.redo_reason) + ")" : ""}</td>
+      <td><input value="${esc(r.notes)}" onfocus="editing=${Number(r.tid)}" onblur="saveNote(${Number(r.tid)}, this)"
+           onkeydown="if(event.key==='Enter')this.blur()"></td></tr>`).join("");
+  }
+  $("paths").textContent = `Saving to ${s.out_dir}` + (s.raw_log ? ` · raw log ${s.raw_log}` : "");
+}
+
+async function poll() {
+  try { render(await fetch("/state").then((r) => r.json())); } catch (e) { $("link").textContent = "recorder not running"; }
+  setTimeout(poll, 500);
+}
+poll();
+</script>
+</body>
+</html>
