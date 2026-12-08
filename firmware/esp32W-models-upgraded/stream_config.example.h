@@ -16,11 +16,16 @@
 #define STREAM_DEVICE_ID      "watch-01"
 #define STREAM_DEVICE_KEY     "paste-the-device-key-here"
 
+// CLOUD VOICE (firmware 1.2+): the voice check-in server (Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py on
+// Cloud Run), host name only, no https:// or path. Leave it out and the watch keeps the old behaviour
+// (the laptop bridge runs the check-in). Find it with:
+//   gcloud run services describe silverguard-voice --region asia-southeast1 --format="value(status.url)"
+#define VOICE_HOST            "silverguard-voice-XXXXXXXX.a.run.app"
+
 // Optional: verify the server's certificate. Paste the PEM of Google Trust Services "GTS Root R1"
 // (https://pki.goog/repository/). Left out: setInsecure(), still encrypted but the server isn't verified.
 // #define STREAM_ROOT_CA "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n"
 
 // Optional tuning (defaults shown)
-// #define STREAM_CONFIRM_WINDOWS 6       // still/moving results in a row before a change counts (6 x 0.5 s = 3 s)
 // #define STREAM_HEARTBEAT_MS    60000
 // #define STREAM_QUEUE_LEN       32

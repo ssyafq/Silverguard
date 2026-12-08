@@ -6,6 +6,7 @@ Firestore layout (written by the ingest service, streaming/server/main.py):
     devices/{device_id}                         live state: state, since, last_seen, boot_id, ...
     devices/{device_id}/transitions/{boot-seq}  one document per activity change (state, received_at)
     events/{boot-seq}                           one document per fall (t, confidence, peak_g, status, ...)
+                                                + from the voice server: checkins[], steps[], alerted_at
 """
 
 from __future__ import annotations
@@ -114,8 +115,13 @@ def event_from_doc(doc_id: str, d: dict) -> dict:
         detail = " · ".join(b for b in bits if b)
         steps.append({"event_id": doc_id, "t": _ts(d.get("t")),
                       "text": f"Fall detected on the watch{f' ({detail})' if detail else ''}"})
-    for s in d.get("steps") or []:                   # added by the dashboard buttons
+    for s in d.get("steps") or []:                   # added by the dashboard buttons and the voice server
         steps.append({"event_id": doc_id, "t": _ts(s.get("t")), "text": s.get("text", "")})
+    checkins = [{"event_id": doc_id, "t": _ts(c.get("t")), "attempt": c.get("attempt"),
+                 "transcript": c.get("transcript", ""), "reply": c.get("reply"),
+                 "used_fallback": bool(c.get("used_fallback")), "latency_s": c.get("latency_s"),
+                 "llm_s": c.get("llm_s")}
+                for c in d.get("checkins") or []]     # added by the voice server (basestation/sync/firestore_events.py)
     event = {
         "id": doc_id, "t": _ts(d.get("t") or d.get("received_at")), "type": d.get("type", "fall"),
         "status": d.get("status", "open"), "confidence": d.get("confidence"), "detector": d.get("detector"),
@@ -123,7 +129,7 @@ def event_from_doc(doc_id: str, d: dict) -> dict:
         "alerted_at": _ts(d.get("alerted_at")), "acknowledged_at": _ts(d.get("acknowledged_at")),
         "resolved_at": _ts(d.get("resolved_at")),
     }
-    return {"event": event, "steps": steps}
+    return {"event": event, "steps": steps, "checkins": checkins}
 
 
 class FirestoreSource:
@@ -148,7 +154,7 @@ class FirestoreSource:
                   "battery_pct": device.get("battery_pct")}
 
         q = self.db.collection("events").order_by("t", direction=self._fs.Query.DESCENDING).limit(100)
-        events, steps = [], []
+        events, steps, checkins = [], [], []
         for doc in q.stream(timeout=8):
             d = doc.to_dict()
             if d.get("device_id", self.device_id) != self.device_id:
@@ -156,6 +162,7 @@ class FirestoreSource:
             parsed = event_from_doc(doc.id, d)
             events.append(parsed["event"])
             steps += parsed["steps"]
+            checkins += parsed["checkins"]
 
         # 8 days back: the 7-day numbers need the state that was already running at the start.
         tq = (dev_ref.collection("transitions")
@@ -163,7 +170,7 @@ class FirestoreSource:
               .order_by("received_at"))
         transitions = [t.to_dict() for t in tq.stream(timeout=8)]
 
-        return {"status": status, "events": events, "checkins": [], "steps": steps,
+        return {"status": status, "events": events, "checkins": checkins, "steps": steps,
                 "activity": transitions_to_minutes(transitions, device, now)}
 
     def _update(self, event_id, fields: dict, text: str) -> None:

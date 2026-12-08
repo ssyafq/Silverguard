@@ -75,6 +75,36 @@ def test_fall_creates_open_event(setup):
     assert "last_fall_at" in store.devices["watch-01"]
 
 
+@pytest.mark.parametrize("level", main.ACTIVITY_LEVELS)
+def test_activity_level_with_trusted_flag(setup, level):
+    client, store = setup
+    r = client.post("/ingest", json=ev("activity", 0, state=level, trusted=False), headers=KEY)
+    assert r.status_code == 200
+    d = store.devices["watch-01"]
+    assert d["state"] == level and d["state_trusted"] is False
+    assert store.transitions["watch-01"]["ab12cd34-0"]["trusted"] is False
+
+
+def test_heartbeat_carries_level_and_trusted(setup):
+    client, store = setup
+    client.post("/ingest", json=ev("heartbeat", 0, state="light", trusted=True), headers=KEY)
+    d = store.devices["watch-01"]
+    assert d["heartbeat_state"] == "light" and d["state_trusted"] is True and "state" not in d
+
+
+def test_old_firmware_still_moving_fall_still_accepted(setup):
+    """Older firmware attaches still/moving to falls: refusing it would lose the fall."""
+    client, store = setup
+    r = client.post("/ingest", json=ev("fall", 2, state="still", confidence=0.8), headers=KEY)
+    assert r.status_code == 200 and "ab12cd34-2" in store.events
+
+
+def test_old_firmware_without_trusted_leaves_flag_unset(setup):
+    client, store = setup
+    client.post("/ingest", json=ev("activity", 0, state="moving"), headers=KEY)
+    assert "state_trusted" not in store.devices["watch-01"]
+
+
 @pytest.mark.parametrize("headers", [{}, {"X-Device-Key": "wrong"}])
 def test_bad_key_refused(setup, headers):
     client, store = setup

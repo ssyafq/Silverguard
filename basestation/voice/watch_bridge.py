@@ -47,6 +47,7 @@ from basestation.voice.demo import handle_event
 from basestation.voice.settings import dashboard_config
 
 FALL_MARKERS = ("FALL DETECTED", "# EVENT FALL")
+CLOUD_VOICE_MARKER = "# voice: cloud"   # esp32W-models-upgraded 1.2+: the watch runs the check-in itself
 DETECTOR_USB = "ESP32-SpeakerUSBVer v0.5 (USB)"
 DETECTOR_WIFI = "espwatch_prototype v0.6 (Wi-Fi)"
 DETECTOR = DETECTOR_USB
@@ -171,6 +172,10 @@ def main() -> None:
                 run_check_in(cloud, ser, source="triggered manually over USB", hub=hub)
         else:
             print(f"\nListening to the watch on {ser.port}. Make it fall (Ctrl+C to stop).\n")
+            # esp32W-models-upgraded 1.2+ runs the check-in itself with the Cloud Run voice server and says
+            # so with "# voice: cloud" lines; then this bridge only watches (it must not talk over the watch).
+            watch_runs_voice = False
+            last_cloud_note = 0.0
             while True:
                 line = ser.readline().decode("utf-8", errors="replace").strip()
                 if not line:
@@ -179,6 +184,15 @@ def main() -> None:
                 hub.watch_line(line)
                 if not args.quiet:
                     print(f"  watch | {line}")
+                if line.startswith(CLOUD_VOICE_MARKER) and not watch_runs_voice:
+                    watch_runs_voice = True
+                    print("\n>>> This watch runs the voice check-in with the cloud voice server: "
+                          "the laptop only watches.\n")
+                if watch_runs_voice and any(m in line for m in FALL_MARKERS):
+                    if time.monotonic() - last_cloud_note > 60:   # the fall line repeats every second
+                        last_cloud_note = time.monotonic()
+                        print("\n>>> Fall detected: the watch is running the check-in with the cloud voice server\n")
+                    continue
                 if any(m in line for m in FALL_MARKERS):
                     print("\n>>> Fall detected by the watch - starting the voice check-in\n")
                     run_check_in(cloud, ser, source="detected by the watch", hub=hub)

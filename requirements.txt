@@ -19,7 +19,8 @@ edge-tts           # Mouth: free online voices
 pyttsx3            # Mouth backup: Windows offline voice
 
 # online: database, alerts, dashboard
-supabase           # laptop → online database (and dashboard reads it)
+supabase           # laptop → online database (legacy, being replaced by Firestore)
+google-cloud-firestore>=2.16   # voice server: check-in results onto the fall's document (basestation/sync/firestore_events.py)
 requests           # Telegram alerts
 pyserial           # watch over USB (record.py, watch_bridge.py)
 streamlit          # caregiver dashboard (basestation/dashboard/requirements.txt is the cloud-only list)

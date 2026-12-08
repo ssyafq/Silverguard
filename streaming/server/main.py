@@ -40,7 +40,14 @@ from pydantic import BaseModel, Field, model_validator
 log = logging.getLogger("silverguard.ingest")
 logging.basicConfig(level=logging.INFO)
 
-ACTIVITY_STATES = ("still", "moving")   # HAR classes on the watch (ACTIVITY_NAME in the firmware)
+# The 30 s activity levels from the watch's XGBoost + HMM model (sgstream::STATE_NAME). The
+# dashboard maps them to Sleeping / Resting / Light / Active (basestation/dashboard/data.py).
+ACTIVITY_LEVELS = ("sleep", "sedentary", "light", "mvpa")
+# Still/moving: no longer streamed by esp32W-models-upgraded (1.1+), but older firmware
+# (Esp32Watch_NewModel, the streaming demos) still sends it, also on falls and heartbeats.
+# Refusing it would make the server drop those watches' FALL events (422), so it stays accepted.
+LEGACY_STATES = ("still", "moving")
+ACTIVITY_STATES = ACTIVITY_LEVELS + LEGACY_STATES
 
 
 # ---------------------------------------------------------------- request model
@@ -51,7 +58,8 @@ class Event(BaseModel):
     boot_id: str = Field(min_length=1, max_length=16, pattern=r"^[A-Za-z0-9]+$")  # random per power-on
     seq: int = Field(ge=0)                       # counts up from 0 at every boot
     uptime_ms: int = Field(ge=0)
-    state: Optional[str] = None                  # activity: still | moving; heartbeat: current state
+    state: Optional[str] = None                  # activity: the new level; heartbeat / fall: the current one
+    trusted: Optional[bool] = None               # activity / heartbeat: watch calibrated + axes set
     confidence: Optional[float] = None           # fall: forest score
     peak_g: Optional[float] = None               # fall: impact peak
     turn_deg: Optional[float] = None             # fall: wrist turn after impact (-1 = not measured)
@@ -175,9 +183,12 @@ def create_app(store=None, device_keys: dict[str, str] | None = None) -> FastAPI
         new = True
         if ev.type == "activity":
             new = st.add_transition(ev.device_id, ev.doc_id,
-                                    {**base, "state": ev.state, "detector": ev.detector})
+                                    {**base, "state": ev.state, "trusted": ev.trusted,
+                                     "detector": ev.detector})
             if new:   # a duplicate must not move "since" forward
                 device.update(state=ev.state, since=now)
+                if ev.trusted is not None:
+                    device["state_trusted"] = ev.trusted
         elif ev.type == "fall":
             new = st.add_event(ev.doc_id, {
                 **base, "device_id": ev.device_id, "t": now, "type": "fall",
@@ -190,6 +201,8 @@ def create_app(store=None, device_keys: dict[str, str] | None = None) -> FastAPI
                 # TODO(follow-up): Telegram alert from here once the voice check-in moves off the laptop.
         elif ev.type == "heartbeat" and ev.state:
             device["heartbeat_state"] = ev.state   # lets the dashboard spot a lost activity change
+            if ev.trusted is not None:
+                device["state_trusted"] = ev.trusted
 
         st.touch(ev.device_id, device)
         return {"ok": True, "duplicate": not new}
