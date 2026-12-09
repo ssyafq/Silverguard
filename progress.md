@@ -455,6 +455,36 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-09: Wi-Fi setup on the watch: choose a network, scan a QR code, type the password on the phone (latest-ui 2.1, flashed)
+- `firmware/latest-ui/latest-ui.ino`: Settings > Wi-Fi now shows the network, its status and its address, plus a **Change Wi-Fi** button.
+  - **Choose Wi-Fi:** a background scan lists the 5 strongest networks, each name once, with hidden ones left out. Each row says Strong, Good or Weak, and "Open" if it has no password.
+  - **QR code:** tapping a network starts a hotspot on the watch named `SilverGuard-XXXX`, with a random 8-letter password. The watch shows it as a Wi-Fi QR code, using the ESP-IDF `qrcode` component, with the name and password written underneath.
+  - **Sign-in page:** a phone that joins is sent to a sign-in page (DNSServer + WebServer), which asks for the chosen network's password.
+  - **Connecting:** the watch tries that network for up to 15 s. It saves the network in flash (`sgwifi` namespace) only if the connection works. If it fails, the watch says so and you can retype the password. Open networks are joined straight away, with no QR code.
+  - **Hotspot shutdown:** the hotspot stops when setup is done or cancelled, when you swipe back, when another screen or a fall alarm takes over, or after 5 minutes. Fall detection keeps running throughout.
+  - **At boot:** the watch uses the saved network first, and falls back to `wifi_config.h`.
+- New screens: `SCR_WIFI_SCAN`, `SCR_WIFI_QR`, `SCR_WIFI_DONE`. Added to the canvas: Choose Wi-Fi, the QR screen, the phone's sign-in page and Wi-Fi connected.
+
+### 2026-12-09: Clean buttons and circles on the watch (latest-ui 2.1, flashed)
+- `firmware/latest-ui/ui_text.h`: added `uiShape` and `uiDisc`, which draw rounded boxes and circles with smooth edges, in even-sized strips like the text. They replace the library's `fillRoundRect` / `fillCircle`, which draw many thin, odd-sized lines that this screen showed as stray lines and jagged edges.
+- `firmware/latest-ui/latest-ui.ino`: buttons, the home pill, the page dots, the Wi-Fi dot, the icon circles, the language highlight and the level bar now use these. The divider lines under the Settings rows are removed, to keep it simple. The canvas's Settings artboard was changed to match.
+
+### 2026-12-09: Slanted ("italic") text on the watch fixed (latest-ui 2.1, flashed)
+- `firmware/latest-ui/ui_text.h`: every text box now starts on an even pixel and has an even width and height. The CO5300 screen needs this: with an odd width, each row was drawn one pixel off from the row before, so text leaned like italics.
+- `firmware/latest-ui/make_fonts.py` → `ui_fonts.h`: body and small text now use Roboto Medium instead of Regular, and the small size went from 19 to 20 px, so thin strokes are easier to read.
+
+### 2026-12-09: Watch UI back to black, mint kept; Call caregiver removed (latest-ui 2.1, flashed to the watch)
+- `firmware/latest-ui/latest-ui.ino`: the background is black again, with white text. Mint `#D4F4DC` stays for the main buttons, the "Fall detection active" pill, the selected language and the current page dot, all with black text on the mint. Help buttons are soft red with black text, and grey buttons have white text. Removed Call caregiver: the button, the Calling screen and `uiCallCaregiver`. Quick Help now has one large Send help alert button.
+- `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py`: the `call_request` alert reason was undone. It was never deployed and nothing uses it now.
+- Design canvas updated to match (Calling artboard removed), renamed "SilverGuard watch UI: black and mint".
+
+### 2026-12-09: Watch UI light theme, Roboto font, page dots (latest-ui 2.1, compiled, not flashed)
+- `firmware/latest-ui/latest-ui.ino`: all screens moved to a light theme: white background, black text, mint `#D4F4DC` for safe and main actions, soft red for help actions. Coloured text was darkened so it reads on white. On the home screen, the "Quick Help / Settings" box is replaced by three page dots (blue `#1E8BF5` = current, grey `#D9D9D9` = others; the grey ones can be tapped). The dots also appear on Quick Help and Settings. Round icons are now used on Calling, You're OK and Help requested, plus a warning sign on Fall detected. Display and Sound have a level bar. `FW_VERSION` is 2.1.
+- `firmware/latest-ui/make_fonts.py` → `ui_fonts.h`: text now uses Roboto (Regular / Medium / Bold). DejaVu Sans is kept only for the icons (✓ ☎ ⚠ ›). Added `F_SMALL_M` and `F_ICON_MID`.
+- `firmware/latest-ui/fonts/Roboto-{Regular,Medium,Bold}.ttf`: **new** (Apache 2.0).
+- Design canvas with every screen: https://claude.ai/artifact/MVrkEBQ6zgyJ8tUGjqxL4A
+- Earlier the same day, `firmware/latest-ui/` **new** (2.0): the Figma storyboard screens (home, Quick Help, Settings pages, fall check-in) on top of esp32W-models-upgraded 1.2, plus `ui_text.h` (anti-aliased 4-bit fonts) and the `call_request` reason in `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py` (not deployed). 2.0 was flashed; 2.1 is not.
+
 ### 2026-12-09: Telegram alert shows Singapore time, not UTC
 - The alert said "possible fall at 05:22" for a message sent at 13:22: `datetime.now()` gives the server's clock zone, which is UTC on Cloud Run.
 - `basestation/voice/settings.py`: new `local_now()`, the time now at `dashboard.utc_offset_hours` in `config.yaml` (+8).
