@@ -455,6 +455,43 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-10: Easier for older users: a way back on every page, nothing tiny, plain words (flashed; canvas matches)
+- Flashed to the watch on COM8 (upload hash verified).
+- Canvas (Claude artifact, version 1796833464-87de): the same changes were applied to the artboards (layout, sizes and wording), so the canvas and the watch match again. 19 artboards were updated. WifiPortal and the Piece artboards are unchanged.
+- `firmware/latest-ui/latest-ui.ino` (+ `make_fonts.py` → `ui_fonts.h`: `F_HUGE` also has the letters of "Checking"):
+  - **A visible way back on every page.**
+    - Settings has its Return home button again, with its six rows a little tighter (47 px).
+    - The page dots are bigger (18 px, was 14), and each has its own tap area.
+    - The home swipe hint is now "< Quick Help" and "Settings >" on either side of the dots, so each direction is labelled.
+  - **No text under 23 px where it must be read.**
+    - All button labels are Bold 25 (were 22).
+    - Home: the pill text and the battery percentage are 23 px.
+    - Fall-screen instructions are 25 px white (were 20 px grey).
+    - Language, Wi-Fi, Contacts and About: labels 25 px, values 27 px.
+    - The Brightness / Sound notes are 25 px. The listening timer is 27 px.
+  - **Plain words:**
+
+    | Before | Now |
+    |---|---|
+    | Processing... / Understanding your response | Checking... / Checking your answer. Please wait. |
+    | Stop & submit | I'm done talking |
+    | Display | Brightness |
+    | Sound & vibration | Sound |
+    | About device | About this watch |
+    | Software / Device / Calibrated | Version / Watch name / Movement sensor set up |
+    | Network | Wi-Fi name |
+    | "Connected, 192.168..." | Connected |
+    | Forget this network | Remove this Wi-Fi |
+    | Your caregiver (Telegram) | Your caregiver |
+    | Waiting for Wi-Fi time | Time not set yet |
+    | Delivery pending | Sending now |
+    | Not sent - retrying | Not sent yet. Trying again |
+    | Not sent - check Wi-Fi and try again | Not sent. Check the Wi-Fi. |
+    | Sent to the base station | Sent to your caregiver |
+
+    "The screen stays on" (no longer true) is now "Screen turns off after 30 s".
+  - The Wi-Fi setup screens (network list, QR code) are unchanged: a caregiver uses them, with a phone.
+
 ### 2026-12-10: Bigger clock; Send help alert edge fixed
 - `firmware/latest-ui/make_fonts.py` → `ui_fonts.h`: `F_CLOCK` grows from 96 to 135 px (user's canvas edit).
 - `firmware/latest-ui/latest-ui.ino`:

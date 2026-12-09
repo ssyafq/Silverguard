@@ -1069,7 +1069,7 @@ void uiButtonF(const char* label, int x, int y, int w, int h, uint16_t bg, int i
 }
 
 void uiButton(const char* label, int x, int y, int w, int h, uint16_t bg, int id) {
-  uiButtonF(label, x, y, w, h, bg, id, F_BTN, 16);
+  uiButtonF(label, x, y, w, h, bg, id, F_BOLD25, 16);   // 25 px bold: readable for older eyes
 }
 
 void uiTitle(const char* s, int baseline, uint16_t c) { uiTextCentered(gfx, F_TITLE, s, baseline, c, C_BG); }
@@ -1166,9 +1166,9 @@ void uiCircleIcon(const char* glyph, int cy, uint16_t bg, uint16_t fg) {
 void uiDots(int active) {
   const int ids[3] = {B_QUICK, B_HOME, B_SETTINGS};
   for (int i = 0; i < 3; i++) {
-    int cx = 175 + 30 * i;
-    uiDisc(gfx, cx, 470, 7, i == active ? C_DOT_ON : C_DOT_OFF, C_BG);
-    if (i != active) uiAddBtn(cx - 30, 444, 60, 56, ids[i]);
+    int cx = 169 + 36 * i;                           // 18 px dots (were 14), 36 px apart
+    uiDisc(gfx, cx, 470, 9, i == active ? C_DOT_ON : C_DOT_OFF, C_BG);
+    if (i != active) uiAddBtn(cx - 18, 444, 36, 56, ids[i]);
   }
 }
 
@@ -1211,7 +1211,7 @@ void uiHomeBattery(int pct, bool chg) {
   if (pct < 0) strcpy(t, "--%");
   else snprintf(t, sizeof(t), "%s%d%%", chg ? "+" : "", pct);
   uint16_t c = pct >= 0 && pct <= 15 && !chg ? C_T_RED : chg ? C_T_GREEN : C_INK;
-  uiTextBox(gfx, F_SMALL_M, t, 222, 94, 43, UI_RIGHT, c, C_BG);
+  uiTextBox(gfx, F_BODY, t, 222, 94, 45, UI_RIGHT, c, C_BG);
   // battery icon: white outline, filled up to the level (green, red when low, grey when unknown)
   uiShape(gfx, 318, 26, 44, 20, 6, C_WHITE, C_BG);
   uint16_t fc = pct < 0 ? C_DOT_OFF : (pct <= 15 && !chg) ? C_T_RED : C_BATT;
@@ -1246,7 +1246,7 @@ void homeTick(bool all = false) {
     snprintf(date, sizeof(date), "%s, %d %s", WD[t.tm_wday], t.tm_mday, MO[t.tm_mon]);
   } else {
     strcpy(hhmm, "--:--");
-    strcpy(date, "Waiting for Wi-Fi time");
+    strcpy(date, "Time not set yet");
   }
   if (strcmp(hhmm, h_clock) != 0) {
     uiTextBox(gfx, F_CLOCK, hhmm, 20, 370, home_nowifi ? 222 : 218, UI_CENTER, C_INK, C_BG);
@@ -1255,7 +1255,7 @@ void homeTick(bool all = false) {
   }
   if (strcmp(date, h_date) != 0) {
     bool valid = clockValid();
-    uiTextBox(gfx, valid ? F_SUB : F_SMALL, date, 30, 350, home_nowifi ? 262 : 266, UI_CENTER, valid ? C_INK : C_DIM, C_BG);
+    uiTextBox(gfx, valid ? F_SUB : F_MED25, date, 30, 350, home_nowifi ? 262 : 266, UI_CENTER, valid ? C_INK : C_DIM, C_BG);
     strncpy(h_date, date, sizeof(h_date) - 1);
     if (!all) return;
   }
@@ -1280,11 +1280,12 @@ void drawHome() {                                    // whole screen (boot, afte
   home_nowifi = wifiLevel() == 0;                    // no Wi-Fi: a tighter layout with the warning under the pill
   const char* s = "Fall detection active";
   int py = home_nowifi ? 286 : 294;
-  uiShape(gfx, 80, py, 250, 44, 22, C_MINT, C_BG);
-  int w = 20 + uiTextWidth(F_SMALL_M, s), x = (LCD_WIDTH - w) / 2;
-  uiDisc(gfx, x + 5, py + 22, 5, C_GREEN_DARK, C_MINT);
-  uiText(gfx, F_SMALL_M, s, x + 20, py + 29, C_BLACK, C_MINT);
-  uiTextCentered(gfx, F_SMALL, "Swipe for Quick Help or Settings", 446, C_DIM, C_BG);
+  uiShape(gfx, 66, py, 278, 44, 22, C_MINT, C_BG);
+  int w = 22 + uiTextWidth(F_BODY, s), x = (LCD_WIDTH - w) / 2;
+  uiDisc(gfx, x + 6, py + 22, 6, C_GREEN_DARK, C_MINT);
+  uiText(gfx, F_BODY, s, x + 22, py + 30, C_BLACK, C_MINT);
+  uiText(gfx, F_MED25, "< Quick Help", 34, 446, C_DIM, C_BG);       // where each swipe goes, either side of the dots
+  uiTextBox(gfx, F_MED25, "Settings >", 266, 110, 446, UI_RIGHT, C_DIM, C_BG);
   uiDots(1);
   homeTick(true);
 }
@@ -1302,57 +1303,57 @@ void uiShowQuick() {
 }
 
 // ---------------- Settings and its pages ----------------
-const char* SET_ITEMS[6] = {"Wi-Fi", "Display", "Sound & vibration", "Language", "Emergency contacts", "About device"};
+const char* SET_ITEMS[6] = {"Wi-Fi", "Brightness", "Sound", "Language", "Emergency contacts", "About this watch"};
 const int   SET_IDS[6]   = {B_SET_WIFI, B_SET_DISPLAY, B_SET_SOUND, B_SET_LANG, B_SET_CONTACTS, B_SET_ABOUT};
 
 void uiShowSettings() {
   uiNew(SCR_SETTINGS);
   uiTextCentered(gfx, F_ALERT, "Settings", 88, C_INK, C_BG);
-  // Six roomy rows down to just above the page dots. No Return home button here: the Home dot, a swipe, or
-  // leaving the watch alone (it goes back to the clock) all go home, and the rows get the space instead.
+  // Six rows, then a Return home button: every page has a visible way back (swipes and dots are hard for many).
   for (int i = 0; i < 6; i++) {
-    int y = 100 + i * 56;
-    uiText(gfx, F_BOLD25, SET_ITEMS[i], 56, y + 37, C_INK, C_BG);
-    uiTextBox(gfx, F_ICON_SMALL, ">", 300, 54, y + 37, UI_RIGHT, C_DIM, C_BG);
-    uiAddBtn(36, y, 338, 56, SET_IDS[i]);
+    int y = 94 + i * 47;
+    uiText(gfx, F_BOLD25, SET_ITEMS[i], 56, y + 33, C_INK, C_BG);
+    uiTextBox(gfx, F_ICON_SMALL, ">", 300, 54, y + 33, UI_RIGHT, C_DIM, C_BG);
+    uiAddBtn(36, y, 338, 47, SET_IDS[i]);
   }
+  uiBottomButton("Return home", B_HOME, C_NEUTRAL);
   uiDots(2);
 }
 
 void uiShowLanguage() {
   uiNew(SCR_LANG);
   uiTitle("Language", 92, C_INK);
-  uiTextCentered(gfx, F_SMALL, "Choose your preferred language", 128, C_DIM, C_BG);
+  uiTextCentered(gfx, F_MED25, "Choose a language", 130, C_DIM, C_BG);
   for (int i = 0; i < 4; i++) {
     int y = 148 + i * 48;
     bool sel = i == ui_lang;
     uint16_t bg = sel ? C_MINT : C_BG;
     if (sel) uiShape(gfx, 50, y, 310, 44, 12, C_MINT, C_BG);
-    uiText(gfx, sel ? F_BTN : F_BODY, LANG_NAMES[i], 66, y + 30, sel ? C_BLACK : C_INK, bg);
+    uiText(gfx, sel ? F_BOLD25 : F_MED25, LANG_NAMES[i], 66, y + 31, sel ? C_BLACK : C_INK, bg);
     if (sel) uiTextBox(gfx, F_ICON_SMALL, "C", 300, 44, y + 31, UI_RIGHT, C_BLACK, C_MINT);
     uiAddBtn(50, y, 310, 44, B_LANG0 + i);
   }
-  uiTextCentered(gfx, F_SMALL, "Screens stay in English for now", 365, C_DIM, C_BG);
+  uiTextCentered(gfx, F_MED25, "More languages coming soon", 366, C_DIM, C_BG);
   uiBottomButton("Back to settings", B_BACK, C_NEUTRAL);
 }
 
 // A settings page of label / value rows.
 // step: label to label; voff: label to its value (Emergency contacts has more room: 75 / 33)
 void uiInfoPage(int screen, const char* title, const char* const* labels, const char* const* values, int n,
-                int step = 62, int voff = 28) {
+                int step = 62, int voff = 31) {
   uiNew(screen);
   uiTitle(title, 92, C_INK);
   for (int i = 0; i < n; i++) {
     int base = 140 + i * step;
-    uiText(gfx, F_SMALL, labels[i], 66, base, C_DIM, C_BG);
-    uiText(gfx, F_BODY, values[i], 66, base + voff, C_INK, C_BG);
+    uiText(gfx, F_MED25, labels[i], 66, base, C_DIM, C_BG);
+    uiText(gfx, F_BODY_L, values[i], 66, base + voff, C_INK, C_BG);
   }
   uiBottomButton("Back to settings", B_BACK, C_NEUTRAL);
 }
 
 void uiShowContacts() {
   const char* L[3] = {"Alerts go to", "Phone calls", "To change contacts"};
-  const char* V[3] = {"Your caregiver (Telegram)", "Caregiver calls you back", "Ask your caregiver"};
+  const char* V[3] = {"Your caregiver", "Caregiver calls you back", "Ask your caregiver"};
   uiInfoPage(SCR_CONTACTS, "Emergency contacts", L, V, 3, 75, 33);
 }
 
@@ -1365,9 +1366,9 @@ void uiShowAbout() {
 #else
   strcpy(dev, "not set up");
 #endif
-  const char* L[4] = {"Software", "Device", "Battery", "Calibrated"};
-  const char* V[4] = {"latest-ui 2.1", dev, batt, cal_done ? "Yes" : "No (hold the side button 3 s)"};
-  uiInfoPage(SCR_ABOUT, "About device", L, V, 4);
+  const char* L[4] = {"Version", "Watch name", "Battery", "Movement sensor set up"};
+  const char* V[4] = {"2.1", dev, batt, cal_done ? "Yes" : "No (hold side button 3 s)"};
+  uiInfoPage(SCR_ABOUT, "About this watch", L, V, 4);
 }
 
 // Display and Sound: one value with - / + buttons and a bar under it.
@@ -1383,17 +1384,17 @@ void uiStepperPage(int screen, const char* title, const char* label, const char*
   uiTextCentered(gfx, F_MED25, label, screen == SCR_DISPLAY ? 161 : 165, C_DIM, C_BG);
   uiButton("-", 50, 180, 90, 70, C_NEUTRAL, B_MINUS);
   uiButton("+", 270, 180, 90, 70, C_NEUTRAL, B_PLUS);
-  if (note) uiTextCentered(gfx, F_SMALL, note, 330, C_DIM, C_BG);
+  if (note) uiTextCentered(gfx, F_MED25, note, 334, C_DIM, C_BG);
   uiBottomButton("Back to settings", B_BACK, C_NEUTRAL);
 }
 
 void uiShowDisplay() {
-  uiStepperPage(SCR_DISPLAY, "Display", "Brightness", "The screen stays on");
+  uiStepperPage(SCR_DISPLAY, "Brightness", "Screen brightness", "Screen turns off after 30 s");
   char v[8]; snprintf(v, sizeof(v), "%d%%", ui_bright); uiStepperValue(v);
 }
 
 void uiShowSound() {
-  uiStepperPage(SCR_SOUND, "Sound & vibration", "Volume", "This watch has no vibration motor");
+  uiStepperPage(SCR_SOUND, "Sound", "Volume", "For the voice and alarms");
   char v[8]; snprintf(v, sizeof(v), "%d%%", speaker_volume); uiStepperValue(v);
 }
 
@@ -1638,17 +1639,17 @@ void uiShowWifi() {
   char net[33], status[40];
   if (up) {
     strlcpy(net, WiFi.SSID().c_str(), sizeof(net));
-    snprintf(status, sizeof(status), "Connected, %s", WiFi.localIP().toString().c_str());
+    strcpy(status, "Connected");
   } else {
     strcpy(net, "None");
     strcpy(status, ws_nsaved ? "Looking for saved Wi-Fi" : "No saved Wi-Fi yet");
   }
-  uiText(gfx, F_SMALL, "Network", 66, 140, C_DIM, C_BG);
-  uiTextBox(gfx, F_BODY, net, 66, 290, 168, UI_LEFT, C_INK, C_BG);
-  uiText(gfx, F_SMALL, "Status", 66, 198, C_DIM, C_BG);
-  uiTextBox(gfx, F_BODY, status, 66, 290, 226, UI_LEFT, up ? C_T_GREEN : C_T_AMBER, C_BG);
+  uiText(gfx, F_MED25, "Wi-Fi name", 66, 140, C_DIM, C_BG);
+  uiTextBox(gfx, F_BODY_L, net, 66, 290, 171, UI_LEFT, C_INK, C_BG);
+  uiText(gfx, F_MED25, "Status", 66, 200, C_DIM, C_BG);
+  uiTextBox(gfx, F_BODY_L, status, 66, 290, 231, UI_LEFT, up ? C_T_GREEN : C_T_AMBER, C_BG);
   uiButton("Choose Wi-Fi", 60, 250, 290, 56, C_MINT, B_WIFI_CHANGE);
-  if (up && wifiFindSaved(net) >= 0) uiButton("Forget this network", 60, 316, 290, 56, C_NEUTRAL, B_WIFI_FORGET);
+  if (up && wifiFindSaved(net) >= 0) uiButton("Remove this Wi-Fi", 60, 316, 290, 56, C_NEUTRAL, B_WIFI_FORGET);
   uiBottomButton("Back to settings", B_BACK, C_NEUTRAL);
 }
 
@@ -1958,7 +1959,7 @@ void uiFallCountdown(int secs) {
 void uiListenTimer(int sec, int total) {
   char t[24];
   snprintf(t, sizeof(t), "00:%02d / 00:%02d", sec, total);
-  uiTextBox(gfx, F_BODY, t, 80, 330, 362, UI_CENTER, C_INK, C_BG);
+  uiTextBox(gfx, F_BODY_L, t, 80, 250, 364, UI_CENTER, C_INK, C_BG);
 }
 
 void uiFallLower(int phase) {
@@ -1970,13 +1971,13 @@ void uiFallLower(int phase) {
   if (phase == PH_LISTEN) {
     uiTextDots(F_H2, "Listening...", 0, LCD_WIDTH, 339, C_T_BLUE);
     uiListenTimer(0, UI_LISTEN_S);
-    uiButton("Stop & submit", 60, 378, 290, 66, C_NEUTRAL, B_STOP);
+    uiButton("I'm done talking", 60, 378, 290, 66, C_NEUTRAL, B_STOP);
   } else if (phase == PH_ASK) {
-    uiTextCentered(gfx, F_SMALL, "Listen to the question,", 404, C_DIM, C_BG);
-    uiTextCentered(gfx, F_SMALL, "then answer out loud", 428, C_DIM, C_BG);
+    uiTextCentered(gfx, F_MED25, "Listen to the question,", 400, C_INK, C_BG);
+    uiTextCentered(gfx, F_MED25, "then answer out loud", 430, C_INK, C_BG);
   } else if (phase == PH_COUNT) {
-    uiTextCentered(gfx, F_SMALL, "Tap a button, or press the", 412, C_DIM, C_BG);
-    uiTextCentered(gfx, F_SMALL, "side button if you are OK", 438, C_DIM, C_BG);
+    uiTextCentered(gfx, F_MED25, "Tap a button, or press the", 410, C_INK, C_BG);
+    uiTextCentered(gfx, F_MED25, "side button if you are OK", 440, C_INK, C_BG);
   } else {
     uiTextDots(F_H2, "Sending alert...", 0, LCD_WIDTH, 360, C_T_AMBER);
   }
@@ -1995,9 +1996,9 @@ void uiFallScreen(int phase) {
 
 void uiShowProcessing() {
   uiNew(SCR_PROC);
-  uiTextDots(F_HUGE, "Processing...", 0, LCD_WIDTH, 118, C_T_BLUE);
-  uiTextCentered(gfx, F_SUB, "Understanding your", 194, C_INK, C_BG);
-  uiTextCentered(gfx, F_SUB, "response", 228, C_INK, C_BG);
+  uiTextDots(F_HUGE, "Checking...", 0, LCD_WIDTH, 118, C_T_BLUE);
+  uiTextCentered(gfx, F_SUB, "Checking your answer.", 194, C_INK, C_BG);
+  uiTextCentered(gfx, F_SUB, "Please wait.", 228, C_INK, C_BG);
   uiButtonF("I'm OK", 60, 290, 290, 64, C_MINT, B_OK, F_BTN_L, 16);
   uiButtonF("Need help", 60, 370, 290, 64, C_RED, B_HELP, F_BTN_L, 16);
 }
@@ -2012,7 +2013,7 @@ void uiShowOk(const char* l1, const char* l2) {
 }
 
 void uiHelpStatus(const char* s, uint16_t c) {         // 25 px, or 19 px if a long line would not fit
-  if (strcmp(s, "Delivery pending") != 0) uiAnimStop();   // sent or failed: "Notifying caregiver..." stops moving
+  if (strcmp(s, "Sending now") != 0) uiAnimStop();   // sent or failed: "Notifying caregiver..." stops moving
   const UiFont& f = uiTextWidth(F_MED25, s) <= 370 ? F_MED25 : F_SMALL_M;
   uiTextBox(gfx, f, s, 20, 370, 324, UI_CENTER, c, C_BG);
 }
@@ -2022,7 +2023,7 @@ void uiShowHelp() {
   uiCircleIcon("W", 114, C_RED_SOFT, C_RED_DARK);
   uiTextCentered(gfx, F_TITLE_XL, "Help requested", 226, C_T_RED, C_BG);
   uiTextDots(F_BODY_L, "Notifying caregiver...", 0, LCD_WIDTH, 290, C_INK);
-  uiHelpStatus("Delivery pending", C_T_AMBER);
+  uiHelpStatus("Sending now", C_T_AMBER);
   uiBottomButton("Return home", B_HOME, C_NEUTRAL);
 }
 
@@ -3069,7 +3070,7 @@ void escalateHelp(const char* reason) {
   Out.printf("# ESCALATING FALL ALERT (%s) -> notifying caregiver!\n", reason);
   sendEventToApp("fall", pend_score, "help");
   if (ui_screen != SCR_HELP) uiShowHelp();
-  uiHelpStatus("Delivery pending", C_T_AMBER);
+  uiHelpStatus("Sending now", C_T_AMBER);
 #if HAS_CLOUD_VOICE
   // CLOUD VOICE: without the laptop nobody else sends this alert, so ask the voice server to.
   const char* why = strstr(reason, "need help") ? "help_button" : (cv_failed ? "checkin_failed" : "no_answer");
@@ -3078,13 +3079,13 @@ void escalateHelp(const char* reason) {
   if (sent == 0) {                                     // not sent: retry from the countdown in CV_ALERT_RETRY_MS
     help_sent = false;
     alarm_start_ms = millis() - CHECKIN_MS + CV_ALERT_RETRY_MS;
-    uiHelpStatus("Not sent yet - retrying", C_T_RED);
+    uiHelpStatus("Not sent yet. Trying again", C_T_RED);
     Out.println("# voice: the caregiver was NOT notified yet: retrying");
     return;
   }
   uiHelpStatus("Caregiver notified", C_T_GREEN);
 #else
-  uiHelpStatus("Sent to the base station", C_T_GREEN);   // the laptop bridge sends the Telegram alert
+  uiHelpStatus("Sent to your caregiver", C_T_GREEN);   // the laptop bridge sends the Telegram alert
 #endif
 }
 
@@ -3100,10 +3101,10 @@ void uiSendHelp() {
   cv_manual = false;
   if (r < 0) { resumeSampling(); drawHome(); return; }
   if (r > 0) uiHelpStatus("Caregiver notified", C_T_GREEN);
-  else       uiHelpStatus("Not sent - check Wi-Fi and try again", C_T_RED);
+  else       uiHelpStatus("Not sent. Check the Wi-Fi.", C_T_RED);
 #else
   sendEventToApp("help", 0.0f, "help");
-  uiHelpStatus("Sent to the base station", C_T_GREEN);
+  uiHelpStatus("Sent to your caregiver", C_T_GREEN);
 #endif
   resumeSampling();
 }
@@ -3601,7 +3602,7 @@ void loop() {
           int secs_left = (CHECKIN_MS - elapsed + 999) / 1000;
           char t[40];
           if (ui_screen == SCR_HELP) {                 // an alert that didn't go out is retried
-            snprintf(t, sizeof(t), "Not sent yet - retrying in %d s", secs_left);
+            snprintf(t, sizeof(t), "Not sent yet. Trying again in %d s", secs_left);
             uiHelpStatus(t, C_T_RED);
           } else {
             uiFallCountdown(secs_left);

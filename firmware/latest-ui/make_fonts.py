@@ -46,7 +46,7 @@ FONTS = [
     ('F_TITLE',   roboto('Bold'),    32, ASCII),
     ('F_ALERT',   roboto('Bold'),    40, ASCII),   # "Fall detected" on the fall screens
     ('F_H1',      roboto('Medium'),  32, ASCII),   # "Are you okay?"
-    ('F_HUGE',    roboto('Bold'),    60, ' QuickHelpProcesing.'),   # Quick Help / Processing titles (only their letters)
+    ('F_HUGE',    roboto('Bold'),    60, ' QuickHelpProcesingChk.'),   # Quick Help / Checking titles (only their letters)
     ('F_TITLE_XL', roboto('Bold'),   50, " HelpYou'reOKquestd"),        # "Help requested", "You're OK"
     ('F_BTN_XL',  roboto('Bold'),    35, ' Sendhlpart'),                # "Send help alert"
     ('F_BTN_L',   roboto('Bold'),    30, ASCII),   # big buttons on the fall and processing screens
