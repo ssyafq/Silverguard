@@ -457,6 +457,7 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ### 2026-12-10: Language setting works: screens and the voice check-in follow it (flashed; server deployed)
 - **Flashed** to the watch (COM8, hash verified, 2,893,811 bytes = 91% of flash). The boot self-tests all PASS. The log showed `# ui: language set to Malay` while the watch was being tried.
+- Canvas (Claude artifact, version 1796835834-1c52): the Language artboard lists English / 中文 / Bahasa Melayu / தமிழ், as the watch does. The user's newer canvas edits were left as they were.
 - **Deployed** the voice server as revision `silverguard-voice-00016-vg4` (CPU, memory, env vars and access unchanged). The Malay and Tamil clips were made beforehand and shipped in the image.
   - `/health` ok.
   - `/prompt/question?lang=en|ms|ta` returns one language, about 4.8–5.1 s.
