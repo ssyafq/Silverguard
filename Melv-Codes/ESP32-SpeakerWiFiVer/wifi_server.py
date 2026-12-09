@@ -49,7 +49,7 @@ from basestation.alerts import telegram  # noqa: E402
 from basestation.sync.firestore_events import FallLog, valid_event_id  # noqa: E402
 from basestation.sync.uploader import Cloud, new_id, now_iso  # noqa: E402
 from basestation.voice import listen, speak, understand  # noqa: E402
-from basestation.voice.settings import dashboard_config, voice_config  # noqa: E402
+from basestation.voice.settings import dashboard_config, local_now, voice_config  # noqa: E402
 
 AUDIO_RATE = 16_000
 _pcm_cache: dict[str, bytes] = {}
@@ -133,7 +133,7 @@ def _fall_event_id(qs: dict) -> str:
 def send_caregiver_alert(why: str, heard: str, event_id: str, fall_event_id: str = "") -> bool:
     dash = dashboard_config()
     text = (
-        f"⚠️ SilverGuard: possible fall at {datetime.now():%H:%M}, {why}."
+        f"⚠️ SilverGuard: possible fall at {local_now():%H:%M}, {why}."
         + (f" They said: “{heard}”." if heard else "")
         + f"\nPlease check on {dash['elder_name']}."
         + (f"\nDashboard: {dash['url']}" if dash.get("url") else "")

@@ -455,6 +455,12 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-09: Telegram alert shows Singapore time, not UTC
+- The alert said "possible fall at 05:22" for a message sent at 13:22: `datetime.now()` gives the server's clock zone, which is UTC on Cloud Run.
+- `basestation/voice/settings.py`: new `local_now()`, the time now at `dashboard.utc_offset_hours` in `config.yaml` (+8).
+- `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py` and `basestation/voice/demo.py`: the alert text uses `local_now()`.
+- **Deployed** as revision `silverguard-voice-00015-vn2` (same staging-folder method as 00010). 4 vCPU / 4 GiB, env var names and public access unchanged; log shows "Warm-up took 12.8s"; `/health` returns ok. No real alert sent yet to confirm the time on Telegram.
+
 ### 2026-12-08: Plain `pytest` from the project root works
 - `pytest.ini` (**new**): `testpaths = tests`. A bare `pytest` also collected `mic_test.py` (in `Melv-Codes/ESP32-SpeakerUSBVer/` and `firmware/FinalPrototype/`; pytest takes `*_test.py` as tests), which parses the command line on import and stopped the run. Now `pytest` = `pytest tests`: 168 passed.
 
