@@ -455,6 +455,27 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-09: New Wi-Fi portal page (white, mint, show-password eye)
+- `firmware/latest-ui/latest-ui.ino` (`wsPage`, `wsHandleRoot`): the phone's sign-in page now has a white background, black text, and a mint `#D4F4DC` header reading "SilverGuard - Wi-Fi portal".
+  - **Username:** a read-only box showing the network chosen on the watch.
+  - **Password:** a hidden box with an eye button that shows or hides the password, built from drawn icons with no outside files. The button has a label and an "on/off" state for screen readers.
+  - **Connect:** a mint button. The other portal pages (connecting, password too short) use the same style.
+- Canvas: the phone sign-in page artboard ("Wi-Fi portal on the phone") was updated to match, and its eye button works in Play.
+- The portal also shows a read-only **Device:** box with the watch's device ID (`STREAM_DEVICE_ID`) and its hotspot name, so you can tell which watch you're setting up. The device key is never shown: it's the watch's secret for the cloud server. The portal stays on the watch rather than a cloud server, because during setup the phone is on the watch's hotspot, which has no internet.
+
+### 2026-12-09: Wi-Fi works like a phone: saved networks, no wifi_config.h
+- `firmware/latest-ui/latest-ui.ino`: `wifi_config.h` is no longer used, and `wifi_config.example.h` is deleted.
+  - **Saved networks:** the watch keeps up to 5 networks it has joined, in flash (`sgwifi`: `n`, `s0..s4`, `p0..p4`), most recent first. A network saved by the earlier one-network build is moved into this list.
+  - **Joining:** at boot (`wifiBootConnect`), and every 20 s while not connected (`wifiAutoTick`, a background scan), the watch joins the strongest saved network in range. With nothing saved, it doesn't use Wi-Fi.
+  - **Choose Wi-Fi list:** networks are marked Connected or Saved. A saved one is joined straight away with its saved password, and if that fails the QR setup opens for a new password. Open networks are joined straight away. Any other network uses the QR code and sign-in page as before.
+  - **Wi-Fi page:** shows the network and its status (with the IP address), a **Choose Wi-Fi** button and **Forget this network**.
+- `firmware/latest-ui/README.md`: the Wi-Fi section is updated.
+
+### 2026-12-09: Wi-Fi setup: the sign-in page now opens on the phone
+- `firmware/latest-ui/latest-ui.ino`: the setup hotspot now hands out the watch (192.168.4.1) as the phone's DNS server, using `softAPConfig`. Before this, phones could get a DNS server they couldn't reach, so their sign-in page check never reached the watch.
+- The hotspot also turns on DHCP option 114 (`WiFi.AP.enableDhcpCaptivePortal()`), which newer Android and iPhone models use to open the page.
+- Once a phone joins, the watch shows "No page? Open 192.168.4.1 in the browser" as a fallback.
+
 ### 2026-12-09: Wi-Fi setup on the watch: choose a network, scan a QR code, type the password on the phone (latest-ui 2.1, flashed)
 - `firmware/latest-ui/latest-ui.ino`: Settings > Wi-Fi now shows the network, its status and its address, plus a **Change Wi-Fi** button.
   - **Choose Wi-Fi:** a background scan lists the 5 strongest networks, each name once, with hidden ones left out. Each row says Strong, Good or Weak, and "Open" if it has no password.

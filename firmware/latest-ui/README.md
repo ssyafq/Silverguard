@@ -9,10 +9,12 @@ https://claude.ai/artifact/MVrkEBQ6zgyJ8tUGjqxL4A
 - **Pages:** Quick Help (swipe right) / Home (clock) / Settings (swipe left), with page dots on each (tap a grey one).
   Quick Help = Send help alert. Settings = Wi-Fi, Display, Sound, Language, Emergency contacts, About.
 - **Fall:** Fall detected / Are you okay? (I'm OK, Call for help) -> Listening -> Processing -> You're OK or Help requested.
-- **Wi-Fi setup:** Settings > Wi-Fi > Change Wi-Fi lists the 5 strongest networks. Tap one: the watch starts a hotspot
-  `SilverGuard-XXXX` (random password) and shows it as a QR code; the phone joins and gets a sign-in page asking for
-  the network's password. The network is saved in flash only if joining works. Boot uses the saved network, else
-  `wifi_config.h`.
+- **Wi-Fi, like a phone:** no `wifi_config.h` any more. The watch remembers up to 5 networks it has joined (flash,
+  most recent first) and joins the strongest one in range at boot and whenever it is not connected (every 20 s).
+  None saved: it stays off Wi-Fi (fall detection still runs; alerts need Wi-Fi). Settings > Wi-Fi > Choose Wi-Fi
+  lists the 5 strongest networks: a saved one joins at once; an open one joins at once; any other starts a hotspot
+  `SilverGuard-XXXX` (random password) shown as a QR code, and the phone gets a sign-in page asking for the password
+  (or open 192.168.4.1). A network is saved only if joining works. "Forget this network" removes the current one.
 - **Screen quirk:** the CO5300 only takes drawing windows with an even start column and even width/height. Text and
   shapes go through `uiTextBox` / `uiShape` in `ui_text.h`, which keep to this (odd sizes drew slanted text and stray lines).
 
@@ -166,7 +168,7 @@ watch ──HTTPS POST + device key──► Cloud Run "silverguard-ingest" ─�
   - a **heartbeat** every 60 s with the current level and `trusted`, so the dashboard can tell "resting for an hour" from "watch off".
 - **Offline:** messages wait in a queue (32) and go out in order when Wi-Fi is back. Failed sends retry after 1, 2, 4 ... up to 30 s. A wrong key (HTTP 401) or bad data (422) is dropped with a message, because retrying won't help.
 - **Doesn't slow the watch:** the HTTPS work runs in its own task on **core 0**; sampling and the fall pipeline stay on core 1 and only drop messages into the queue.
-- **Same Wi-Fi as the laptop link** (`wifi_config.h`). The laptop bridge, voice check-in and I'M OK work exactly as before, at the same time.
+- **Same Wi-Fi as the laptop link** (latest-ui: the saved network joined on the watch). The laptop bridge, voice check-in and I'M OK work exactly as before, at the same time.
 - The code is `silverguard_stream.h`. Since 1.1 this copy **differs** from the ones in `streaming/firmware/` and `Esp32Watch_NewModel/`: it has `onLevel()` instead of `onHar()`. The hook lines in the sketch are marked `CLOUD:`.
 - **Needs the ingest server from 2026-12-07** (`streaming/server/main.py` accepts the four levels and `trusted`; it still accepts still/moving from older firmware). An older server refuses the levels with 422 and the watch drops them, so deploy the server first.
 - **Not sent yet:** check-ins, battery.
@@ -237,7 +239,6 @@ This sketch sets the output rate to ~125 Hz (`CTRL2 = 0x36`, `CTRL3 = 0x76`) and
 | `har_model.h` | Still / moving forest, unchanged |
 | `sg_xgb.h`, `sg_xgb_model.h`, `sg_xgb_test_vectors.h` | Activity model, copied from `notebooks/adl/still-moving-DL/export/` (Stage 8) |
 | `watch_setup.h` | Calibration (offset, gain per axis) and the activity model's axes for **this** watch. Placeholders for now |
-| `wifi_config.example.h` | Copy to `wifi_config.h` and fill in (git-ignored) |
 | `silverguard_stream.h` | Cloud streaming (copy of `streaming/firmware/watch_streaming/silverguard_stream.h`; keep the copies identical) |
 | `stream_config.example.h` | Copy to `stream_config.h` and put in the ingest URL + device key (git-ignored) |
 | `voice_prompts.h` | **Generated** by `make_voice_prompts.py`: the spoken calibration instructions |
@@ -245,7 +246,7 @@ This sketch sets the output rate to ~125 Hz (`CTRL2 = 0x36`, `CTRL3 = 0x76`) and
 ## Setup
 
 Same as `espwatch_prototype`:
-1. Copy `wifi_config.example.h` to `wifi_config.h` and fill in your 2.4 GHz hotspot. For cloud streaming, also copy `stream_config.example.h` to `stream_config.h` (see Cloud streaming above).
+1. latest-ui: no `wifi_config.h`; set up Wi-Fi on the watch (Settings > Wi-Fi). For cloud streaming, copy `stream_config.example.h` to `stream_config.h` (see Cloud streaming above).
 2. In the Arduino IDE, install **GFX Library for Arduino** (by moononournation) for the screen. Without it the sketch still runs, just without the screen.
 3. Board: **ESP32S3 Dev Module**, esp32 core 3.x, **USB CDC On Boot: Enabled**, **Partition Scheme: "Huge APP (3MB No OTA/1MB SPIFFS)"**. The sketch is about 1.24 MB *without* the screen library (94% of the default 1.25 MB app space; the old sketch was 79%), so with the screen library it won't fit the default. With Huge APP it uses 39%.
 4. Upload, then open the Serial Monitor (115200). You should see:
