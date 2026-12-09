@@ -933,6 +933,9 @@ const uint16_t C_MINT = RGB565(212, 244, 220), C_RED_SOFT = RGB565(253, 220, 220
                C_LINE = RGB565(40, 42, 46);
 const uint16_t C_T_GREEN = RGB565(111, 214, 138), C_T_RED = RGB565(240, 123, 123), C_T_BLUE = RGB565(143, 180, 245),
                C_T_AMBER = RGB565(233, 180, 76);                                   // coloured text on black
+const int WIFI_WEAK_RSSI = -70;                     // dBm: below this the Wi-Fi icon is yellow
+const uint16_t C_ALERT = RGB565(255, 50, 50), C_BATT = RGB565(76, 218, 50);   // fall title, battery fill
+const uint16_t C_RED = RGB565(240, 123, 123);                                        // strong red buttons (black text)
 const uint16_t C_GREEN_DARK = RGB565(27, 122, 58), C_RED_DARK = RGB565(179, 38, 30); // on mint / soft red
 const uint16_t C_DOT_ON = C_MINT, C_DOT_OFF = RGB565(74, 74, 74);                    // page dots
 
@@ -947,7 +950,7 @@ enum { SCR_HOME, SCR_QUICK, SCR_CALL, SCR_SETTINGS, SCR_LANG, SCR_WIFI, SCR_DISP
 enum { B_NONE = 0, B_HOME, B_QUICK, B_SETTINGS, B_CALL, B_SOS, B_ENDCALL, B_BACK, B_SET_WIFI, B_SET_DISPLAY,
        B_SET_SOUND, B_SET_LANG, B_SET_CONTACTS, B_SET_ABOUT, B_LANG0, B_LANG1, B_LANG2, B_LANG3, B_MINUS, B_PLUS,
        B_OK, B_HELP, B_STOP, B_WIFI_CHANGE, B_NET0, B_NET1, B_NET2, B_NET3, B_NET4, B_WIFI_CANCEL, B_WIFI_RESCAN,
-       B_WIFI_BACK, B_WIFI_FORGET };
+       B_WIFI_BACK, B_WIFI_FORGET, B_WIFI_MANUAL };
 enum { PH_ASK, PH_LISTEN, PH_COUNT, PH_SEND };       // the lower half of the fall screen
 enum { EV_NONE, EV_PRESS, EV_TAP, EV_SWIPE_L, EV_SWIPE_R };
 
@@ -967,6 +970,26 @@ bool     h_chg = false;
 
 // ---- settings kept in flash ----
 void uiApplyBrightness() { ((Arduino_CO5300*)gfx)->setBrightness((uint8_t)(ui_bright * 255 / 100)); }
+
+// ---------------- screen power (battery) ----------------
+// Left alone, the screen dims after 15 s and switches off after 30 s; a touch or the side button brings it back
+// (the touch that wakes it does nothing else). A fall alert, and Wi-Fi setup, keep it on.
+const uint32_t SCR_DIM_MS = 15000, SCR_OFF_MS = 30000;
+uint32_t scr_active  = 0;        // last touch, button press or alert
+int      scr_state   = 0;        // 0 on, 1 dimmed, 2 off
+bool     scr_swallow = false;    // the release of the touch that woke the screen
+
+void drawHome();
+
+void screenWake() {
+  scr_active = millis();
+  if (scr_state == 0) return;
+  bool was_off = scr_state == 2;
+  scr_state = 0;
+  if (was_off) gfx->displayOn();
+  uiApplyBrightness();
+  if (was_off && ui_screen == SCR_HOME) drawHome();   // nothing was drawn while it was off: fresh clock and icons
+}
 void uiLoadSettings() {
   Preferences p;
   p.begin("sgui", true);
@@ -1027,20 +1050,107 @@ void uiAddBtn(int x, int y, int w, int h, int id) {
   if (ui_nbtn < (int)(sizeof(ui_btn) / sizeof(ui_btn[0]))) ui_btn[ui_nbtn++] = {(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, (uint8_t)id};
 }
 
+void uiAnimClear();
+
 void uiNew(int screen) {
   gfx->fillScreen(C_BG);
+  uiAnimClear();
   ui_nbtn = 0;
   ui_screen = screen;
   ui_since = millis();
 }
 
-void uiButton(const char* label, int x, int y, int w, int h, uint16_t bg, int id) {
-  uiShape(gfx, x, y, w, h, 16, bg, C_BG);
-  uiTextCentered(gfx, F_BTN, label, y + h / 2 + 8, bg == C_NEUTRAL ? C_WHITE : C_BLACK, bg, x, w);   // mint / red: black
+// Big buttons (fall, Quick Help) use a larger bold font and radius; the text is centred on the box either way.
+void uiButtonF(const char* label, int x, int y, int w, int h, uint16_t bg, int id, const UiFont& f, int r) {
+  uiShape(gfx, x, y, w, h, r, bg, C_BG);
+  int base = y + h / 2 + (f.ascent * 3 / 4 + 1) / 2;              // capitals (~3/4 of the ascent) centred
+  uiTextCentered(gfx, f, label, base, bg == C_NEUTRAL ? C_WHITE : C_BLACK, bg, x, w);   // mint / red: black
   if (id != B_NONE) uiAddBtn(x, y, w, h, id);
 }
 
+void uiButton(const char* label, int x, int y, int w, int h, uint16_t bg, int id) {
+  uiButtonF(label, x, y, w, h, bg, id, F_BTN, 16);
+}
+
 void uiTitle(const char* s, int baseline, uint16_t c) { uiTextCentered(gfx, F_TITLE, s, baseline, c, C_BG); }
+
+// ---------------- "..." that counts: 1 dot, 2 dots, 3 dots, again ----------------
+// Text ending in "..." is drawn by uiTextDots: the words stay put (left edge fixed where the full text would be
+// centred) and only the dots change. uiAnimTick redraws them; it runs from loop() and from every wait for the server,
+// so the screen keeps moving while the watch is busy.
+struct UiAnim { const UiFont* f; char base[48]; int x, w, baseline; uint16_t fg; int n; };
+UiAnim   ui_anim[3];
+int      ui_nanim = 0;
+uint32_t ui_anim_t = 0;
+const uint32_t UI_ANIM_MS = 450;
+
+void uiAnimClear() { ui_nanim = 0; }
+void uiAnimDropBelow(int y) {                          // forget animations whose line is at or below y
+  int k = 0;
+  for (int i = 0; i < ui_nanim; i++) if (ui_anim[i].baseline < y) ui_anim[k++] = ui_anim[i];
+  ui_nanim = k;
+}
+void uiAnimDropAt(int baseline) {
+  int k = 0;
+  for (int i = 0; i < ui_nanim; i++) if (ui_anim[i].baseline != baseline) ui_anim[k++] = ui_anim[i];
+  ui_nanim = k;
+}
+
+void uiAnimDraw(int i) {                               // an index, not UiAnim&: Arduino puts prototypes above structs
+  UiAnim& a = ui_anim[i];
+  char t[56];
+  snprintf(t, sizeof(t), "%s%.*s", a.base, a.n, "...");
+  uiTextBox(gfx, *a.f, t, a.x, a.w, a.baseline, UI_LEFT, a.fg, C_BG);
+}
+
+// s centred in [bx, bx + bw) at baseline; if it ends in "...", the dots animate.
+void uiTextDots(const UiFont& f, const char* s, int bx, int bw, int baseline, uint16_t fg) {
+  uiAnimDropAt(baseline);
+  size_t n = strlen(s);
+  uiTextBox(gfx, f, s, bx, bw, baseline, UI_CENTER, fg, C_BG);
+  if (n < 4 || strcmp(s + n - 3, "...") != 0 || ui_nanim >= 3) return;
+  UiAnim& a = ui_anim[ui_nanim++];
+  a.f = &f;
+  snprintf(a.base, sizeof(a.base), "%.*s", (int)(n - 3), s);
+  a.w = uiTextWidth(f, s) + 2;
+  a.x = bx + (bw - uiTextWidth(f, s)) / 2;
+  a.baseline = baseline; a.fg = fg; a.n = 3;
+}
+
+void uiAnimTick() {
+  if (!ui_nanim || scr_state == 2 || millis() - ui_anim_t < UI_ANIM_MS) return;
+  ui_anim_t = millis();
+  for (int i = 0; i < ui_nanim; i++) { ui_anim[i].n = ui_anim[i].n % 3 + 1; uiAnimDraw(i); }
+}
+
+// Stop animating (e.g. the alert went out): the line keeps its three dots.
+void uiAnimStop() {
+  for (int i = 0; i < ui_nanim; i++) { ui_anim[i].n = 3; uiAnimDraw(i); }
+  ui_nanim = 0;
+}
+
+// ---------------- Wi-Fi icon (fan of two arcs over a wedge), smooth edges ----------------
+// x, y = top-left of a 30 x 24 box; the fan's point is at the bottom centre. 4 x 4 samples per pixel.
+void uiWifiIcon(int x, int y, uint16_t c) {
+  const int W = 30, H = 24;
+  static uint16_t buf[W * H];
+  uint16_t pal[17];
+  for (int a = 0; a <= 16; a++) pal[a] = uiBlend(C_BG, c, (a * 15 + 8) / 16);
+  const float cx = W / 2.0f, cy = H - 1.0f, R = 21.0f;
+  for (int py = 0; py < H; py++)
+    for (int px = 0; px < W; px++) {
+      int hit = 0;
+      for (int sy = 0; sy < 4; sy++)
+        for (int sx = 0; sx < 4; sx++) {
+          float dx = px + (sx + 0.5f) / 4 - cx, dy = cy - (py + (sy + 0.5f) / 4);
+          if (dy <= 0 || fabsf(dx) > dy) continue;            // inside the 90 degree fan pointing up
+          float r = sqrtf(dx * dx + dy * dy) / R;
+          if (r <= 0.32f || (r >= 0.48f && r <= 0.68f) || (r >= 0.82f && r <= 1.0f)) hit++;
+        }
+      buf[py * W + px] = pal[hit];
+    }
+  gfx->draw16bitRGBBitmap(x, y, buf, W, H);
+}
 
 void uiBottomButton(const char* label, int id, uint16_t bg) { uiButton(label, 60, 380, 290, 60, bg, id); }
 
@@ -1063,12 +1173,37 @@ void uiDots(int active) {
 }
 
 // ---------------- home: the watch face ----------------
-void uiHomeWifi(int up) {
-  gfx->fillRect(40, 26, 170, 34, C_BG);
-  const char* s = up ? "Wi-Fi" : "No Wi-Fi";
-  uiDisc(gfx, 71, 41, 5, up ? C_T_GREEN : C_DOT_OFF, C_BG);
-  uiText(gfx, F_SMALL_M, s, 84, 48, up ? C_INK : C_DIM, C_BG);
-  h_wifi = up;
+bool home_nowifi = false;   // the home layout in use (drawHome picks it; a change of Wi-Fi redraws the screen)
+
+// level: 0 no Wi-Fi (red), 1 weak (yellow), 2 good (green)
+int wifiLevel() {
+  if (WiFi.status() != WL_CONNECTED) return 0;
+  return WiFi.RSSI() < WIFI_WEAK_RSSI ? 1 : 2;
+}
+
+void uiHomeWifi(int level) {
+  gfx->fillRect(36, 20, 184, 36, C_BG);
+  const char* s = level ? "Wi-Fi" : "No Wi-Fi";
+  uint16_t c = level == 2 ? C_T_GREEN : level == 1 ? C_T_AMBER : C_T_RED;
+  uiWifiIcon(40, 22, c);
+  uiText(gfx, F_BODY, s, 76, 45, C_INK, C_BG);
+  h_wifi = level;
+}
+
+// Under the "Fall detection active" pill while there is no Wi-Fi: red, blinking.
+void uiHomeNoWifiTick(bool force) {
+  static uint32_t t = 0;
+  static int8_t shown = -1;                          // -1 cleared, 0 off phase, 1 on phase
+  if (h_wifi > 0) {
+    if (shown != -1 || force) { gfx->fillRect(30, 358, 350, 34, C_BG); shown = -1; }
+    return;
+  }
+  if (!force && shown != -1 && millis() - t < 600) return;
+  t = millis();
+  int on = shown == 1 ? 0 : 1;
+  if (on) uiTextBox(gfx, F_BOLD25, "PLEASE CONNECT TO WI-FI", 30, 350, 385, UI_CENTER, C_ALERT, C_BG);
+  else    gfx->fillRect(30, 358, 350, 34, C_BG);
+  shown = on;
 }
 
 void uiHomeBattery(int pct, bool chg) {
@@ -1076,7 +1211,13 @@ void uiHomeBattery(int pct, bool chg) {
   if (pct < 0) strcpy(t, "--%");
   else snprintf(t, sizeof(t), "%s%d%%", chg ? "+" : "", pct);
   uint16_t c = pct >= 0 && pct <= 15 && !chg ? C_T_RED : chg ? C_T_GREEN : C_INK;
-  uiTextBox(gfx, F_SMALL_M, t, 224, 120, 48, UI_RIGHT, c, C_BG);
+  uiTextBox(gfx, F_SMALL_M, t, 222, 94, 43, UI_RIGHT, c, C_BG);
+  // battery icon: white outline, filled up to the level (green, red when low, grey when unknown)
+  uiShape(gfx, 318, 26, 44, 20, 6, C_WHITE, C_BG);
+  uint16_t fc = pct < 0 ? C_DOT_OFF : (pct <= 15 && !chg) ? C_T_RED : C_BATT;
+  int lvl = pct < 0 ? 100 : constrain(pct, 0, 100);
+  int split = 322 + (36 * lvl / 100 + 1) / 2 * 2;                  // even, so the screen draws it cleanly
+  uiShape(gfx, 322, 30, 36, 12, 3, fc, C_WHITE, split, C_BG);
   h_batt = pct; h_chg = chg;
 }
 
@@ -1089,6 +1230,8 @@ void homeTick(bool all = false) {
     if (ui_screen != SCR_WIFI_QR && millis() - ui_since > idle) drawHome();   // Wi-Fi setup has its own 5 min limit
     return;
   }
+  if (scr_state == 2 && !all) return;               // screen off: draw nothing (screenWake redraws the clock)
+  uiHomeNoWifiTick(false);
   if (!all && millis() - last_check < 250) return;
   last_check = millis();
 
@@ -1106,18 +1249,23 @@ void homeTick(bool all = false) {
     strcpy(date, "Waiting for Wi-Fi time");
   }
   if (strcmp(hhmm, h_clock) != 0) {
-    uiTextBox(gfx, F_CLOCK, hhmm, 30, 350, 208, UI_CENTER, C_INK, C_BG);
+    uiTextBox(gfx, F_CLOCK, hhmm, 20, 370, home_nowifi ? 222 : 218, UI_CENTER, C_INK, C_BG);
     strcpy(h_clock, hhmm);
-    if (!all) return;
+    h_date[0] = 0;                                   // the big clock's box reaches into the date line: redraw it now
   }
   if (strcmp(date, h_date) != 0) {
     bool valid = clockValid();
-    uiTextBox(gfx, valid ? F_H2 : F_SMALL, date, 30, 350, 262, UI_CENTER, valid ? C_INK : C_DIM, C_BG);
+    uiTextBox(gfx, valid ? F_SUB : F_SMALL, date, 30, 350, home_nowifi ? 262 : 266, UI_CENTER, valid ? C_INK : C_DIM, C_BG);
     strncpy(h_date, date, sizeof(h_date) - 1);
     if (!all) return;
   }
-  int up = WiFi.status() == WL_CONNECTED;
-  if (all || up != h_wifi) { uiHomeWifi(up); if (!all) return; }
+  static uint32_t last_rssi = 0;
+  if (all || millis() - last_rssi >= 2000 || (WiFi.status() == WL_CONNECTED) != (h_wifi > 0)) {
+    last_rssi = millis();
+    int lv = wifiLevel();
+    if (!all && (lv == 0) != home_nowifi) { drawHome(); return; }   // Wi-Fi came or went: switch layouts
+    if (all || lv != h_wifi) { uiHomeWifi(lv); uiHomeNoWifiTick(true); if (!all) return; }
+  }
   if (all || h_batt == -2 || millis() - last_batt >= 30000) {   // the fuel gauge changes slowly
     last_batt = millis();
     int pct = readBatteryPercent();
@@ -1129,12 +1277,14 @@ void homeTick(bool all = false) {
 void drawHome() {                                    // whole screen (boot, after an alert, a menu or calibration)
   uiNew(SCR_HOME);
   h_clock[0] = 0; h_date[0] = 0; h_wifi = -1; h_batt = -2;
+  home_nowifi = wifiLevel() == 0;                    // no Wi-Fi: a tighter layout with the warning under the pill
   const char* s = "Fall detection active";
-  uiShape(gfx, 80, 298, 250, 44, 22, C_MINT, C_BG);
+  int py = home_nowifi ? 286 : 294;
+  uiShape(gfx, 80, py, 250, 44, 22, C_MINT, C_BG);
   int w = 20 + uiTextWidth(F_SMALL_M, s), x = (LCD_WIDTH - w) / 2;
-  uiDisc(gfx, x + 5, 320, 5, C_GREEN_DARK, C_MINT);
-  uiText(gfx, F_SMALL_M, s, x + 20, 327, C_BLACK, C_MINT);
-  uiTextCentered(gfx, F_SMALL, "Swipe for Quick Help or Settings", 410, C_DIM, C_BG);
+  uiDisc(gfx, x + 5, py + 22, 5, C_GREEN_DARK, C_MINT);
+  uiText(gfx, F_SMALL_M, s, x + 20, py + 29, C_BLACK, C_MINT);
+  uiTextCentered(gfx, F_SMALL, "Swipe for Quick Help or Settings", 446, C_DIM, C_BG);
   uiDots(1);
   homeTick(true);
 }
@@ -1142,9 +1292,11 @@ void drawHome() {                                    // whole screen (boot, afte
 // ---------------- Quick Help ----------------
 void uiShowQuick() {
   uiNew(SCR_QUICK);
-  uiTitle("Quick Help", 100, C_INK);
-  uiTextCentered(gfx, F_SMALL, "Get help anytime", 140, C_DIM, C_BG);
-  uiButton("Send help alert", 50, 190, 310, 110, C_RED_SOFT, B_SOS);
+  uiTextCentered(gfx, F_HUGE, "Quick Help", 134, C_INK, C_BG);
+  uiTextCentered(gfx, F_SUB, "Get help anytime", 184, C_DIM, C_BG);
+  uiShapeEdged(gfx, 72, 214, 264, 128, 30, C_RED, C_BG, 3, C_WHITE);        // red button with a 3 px white edge
+  uiTextCentered(gfx, F_BTN_XL, "Send help alert", 214 + 64 + (F_BTN_XL.ascent * 3 / 4 + 1) / 2, C_BLACK, C_RED, 76, 256);
+  uiAddBtn(72, 214, 264, 128, B_SOS);
   uiBottomButton("Return home", B_HOME, C_NEUTRAL);
   uiDots(0);
 }
@@ -1155,14 +1307,15 @@ const int   SET_IDS[6]   = {B_SET_WIFI, B_SET_DISPLAY, B_SET_SOUND, B_SET_LANG, 
 
 void uiShowSettings() {
   uiNew(SCR_SETTINGS);
-  uiTitle("Settings", 92, C_INK);
+  uiTextCentered(gfx, F_ALERT, "Settings", 88, C_INK, C_BG);
+  // Six roomy rows down to just above the page dots. No Return home button here: the Home dot, a swipe, or
+  // leaving the watch alone (it goes back to the clock) all go home, and the rows get the space instead.
   for (int i = 0; i < 6; i++) {
-    int y = 112 + i * 42;
-    uiText(gfx, F_BODY, SET_ITEMS[i], 66, y + 29, C_INK, C_BG);
-    uiTextBox(gfx, F_ICON_SMALL, ">", 300, 46, y + 30, UI_RIGHT, C_DIM, C_BG);
-    uiAddBtn(50, y, 310, 42, SET_IDS[i]);
+    int y = 100 + i * 56;
+    uiText(gfx, F_BOLD25, SET_ITEMS[i], 56, y + 37, C_INK, C_BG);
+    uiTextBox(gfx, F_ICON_SMALL, ">", 300, 54, y + 37, UI_RIGHT, C_DIM, C_BG);
+    uiAddBtn(36, y, 338, 56, SET_IDS[i]);
   }
-  uiBottomButton("Return home", B_HOME, C_NEUTRAL);
   uiDots(2);
 }
 
@@ -1184,13 +1337,15 @@ void uiShowLanguage() {
 }
 
 // A settings page of label / value rows.
-void uiInfoPage(int screen, const char* title, const char* const* labels, const char* const* values, int n) {
+// step: label to label; voff: label to its value (Emergency contacts has more room: 75 / 33)
+void uiInfoPage(int screen, const char* title, const char* const* labels, const char* const* values, int n,
+                int step = 62, int voff = 28) {
   uiNew(screen);
   uiTitle(title, 92, C_INK);
   for (int i = 0; i < n; i++) {
-    int base = 140 + i * 62;
+    int base = 140 + i * step;
     uiText(gfx, F_SMALL, labels[i], 66, base, C_DIM, C_BG);
-    uiText(gfx, F_BODY, values[i], 66, base + 28, C_INK, C_BG);
+    uiText(gfx, F_BODY, values[i], 66, base + voff, C_INK, C_BG);
   }
   uiBottomButton("Back to settings", B_BACK, C_NEUTRAL);
 }
@@ -1198,7 +1353,7 @@ void uiInfoPage(int screen, const char* title, const char* const* labels, const 
 void uiShowContacts() {
   const char* L[3] = {"Alerts go to", "Phone calls", "To change contacts"};
   const char* V[3] = {"Your caregiver (Telegram)", "Caregiver calls you back", "Ask your caregiver"};
-  uiInfoPage(SCR_CONTACTS, "Emergency contacts", L, V, 3);
+  uiInfoPage(SCR_CONTACTS, "Emergency contacts", L, V, 3, 75, 33);
 }
 
 void uiShowAbout() {
@@ -1225,7 +1380,7 @@ void uiStepperValue(const char* v) {
 void uiStepperPage(int screen, const char* title, const char* label, const char* note) {
   uiNew(screen);
   uiTitle(title, 92, C_INK);
-  uiTextCentered(gfx, F_SMALL, label, 150, C_DIM, C_BG);
+  uiTextCentered(gfx, F_MED25, label, screen == SCR_DISPLAY ? 161 : 165, C_DIM, C_BG);
   uiButton("-", 50, 180, 90, 70, C_NEUTRAL, B_MINUS);
   uiButton("+", 270, 180, 90, 70, C_NEUTRAL, B_PLUS);
   if (note) uiTextCentered(gfx, F_SMALL, note, 330, C_DIM, C_BG);
@@ -1257,7 +1412,9 @@ void uiShowSound() {
 // Settings > Wi-Fi > Forget this network removes the current one. Fall detection keeps running the whole time.
 const uint32_t WS_PORTAL_MS  = 300000;  // hotspot gives up after 5 minutes
 const uint32_t WS_CONNECT_MS = 15000;   // time to join a network
-const uint32_t WS_RETRY_MS   = 20000;   // not connected: look for a saved network this often
+const uint32_t WS_RETRY_MIN_MS = 30000;    // not connected: look for a saved network after 30 s,
+const uint32_t WS_RETRY_MAX_MS = 120000;   // then twice as long each time it finds none, up to 2 min (battery)
+uint32_t ws_retry_ms = WS_RETRY_MIN_MS;
 const int      WS_MAX_SAVED  = 5;
 
 struct WsSaved { char ssid[33]; char pass[65]; };
@@ -1498,7 +1655,7 @@ void uiShowWifi() {
 void uiWifiScanList() {
   gfx->fillRect(0, 104, LCD_WIDTH, 266, C_BG);
   ui_nbtn = 1;                                       // keep Back, add the rows
-  if (ws_scanning) { uiTextCentered(gfx, F_BODY, "Searching...", 236, C_DIM, C_BG); return; }
+  if (ws_scanning) { uiTextDots(F_BODY, "Searching...", 0, LCD_WIDTH, 236, C_DIM); return; }
   if (ws_n == 0) {
     uiTextCentered(gfx, F_BODY, "No networks found", 200, C_INK, C_BG);
     uiButton("Search again", 60, 240, 290, 60, C_NEUTRAL, B_WIFI_RESCAN);
@@ -1555,8 +1712,11 @@ void wsDrawQr(esp_qrcode_handle_t q) {
   }
 }
 
+// The two lines under the QR code. They replace the "Can't scan?" button (and drop its tap area).
 void uiWifiQrHint(const char* l1, const char* l2, uint16_t c) {
-  uiTextBox(gfx, F_SMALL_M, l1, 20, 370, 336, UI_CENTER, c, C_BG);
+  gfx->fillRect(0, 320, LCD_WIDTH, 66, C_BG);
+  for (int i = 0; i < ui_nbtn; i++) if (ui_btn[i].id == B_WIFI_MANUAL) ui_btn[i].id = B_NONE;
+  uiTextDots(F_SMALL_M, l1, 20, 370, 336, c);
   uiTextBox(gfx, F_SMALL, l2, 20, 370, 364, UI_CENTER, C_DIM, C_BG);
 }
 
@@ -1567,19 +1727,24 @@ void uiShowWifiQr() {
   snprintf(payload, sizeof(payload), "WIFI:T:WPA;S:%s;P:%s;;", ws_ap, ws_ap_pw);
   esp_qrcode_config_t cfg = {wsDrawQr, 6, ESP_QRCODE_ECC_MED};
   if (esp_qrcode_generate(&cfg, payload) != ESP_OK) uiTextCentered(gfx, F_BODY, "QR code failed", 190, C_T_RED, C_BG);
-  char l1[48], l2[48];
-  snprintf(l1, sizeof(l1), "Or join %s", ws_ap);
-  snprintf(l2, sizeof(l2), "password %s", ws_ap_pw);
-  uiWifiQrHint(l1, l2, C_INK);
+  uiButton("Can't scan?", 105, 328, 200, 50, C_NEUTRAL, B_WIFI_MANUAL);   // shows the hotspot name + password
   ws_phones = 0;
   uiButton("Cancel", 60, 396, 290, 60, C_NEUTRAL, B_WIFI_CANCEL);
 }
 
+// "Can't scan?": join the hotspot by hand (old phone cameras, no camera, a dim room).
+void uiWifiQrManual() {
+  char l1[48], l2[48];
+  snprintf(l1, sizeof(l1), "Join Wi-Fi %s", ws_ap);
+  snprintf(l2, sizeof(l2), "password %s", ws_ap_pw);
+  uiWifiQrHint(l1, l2, C_INK);
+}
+
 void uiShowWifiDone() {
   uiNew(SCR_WIFI_DONE);
-  uiCircleIcon("C", 140, C_MINT, C_BLACK);
-  uiTitle("Wi-Fi connected", 238, C_INK);
-  uiTextBox(gfx, F_BODY, wifi_ssid, 20, 370, 284, UI_CENTER, C_DIM, C_BG);
+  uiCircleIcon("C", 116, C_MINT, C_BLACK);
+  uiTextCentered(gfx, F_ALERT, "Wi-Fi Connected", 228, C_INK, C_BG);
+  uiTextBox(gfx, F_BODY_L, wifi_ssid, 20, 370, 302, UI_CENTER, C_DIM, C_BG);
   uiBottomButton("Done", B_SET_WIFI, C_NEUTRAL);
 }
 
@@ -1627,14 +1792,14 @@ void wifiStartPortal(int i) {
   WiFi.macAddress(mac);
   snprintf(ws_ap, sizeof(ws_ap), "SilverGuard-%02X%02X", mac[4], mac[5]);
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(ws_ap, ws_ap_pw);
-  // Phones must use the watch as their DNS server, or their "is there a sign-in page?" check never reaches us
-  // (without this the hotspot can hand out the home router's DNS, which the phone can't reach from here).
+  // Address + DNS first, then start the hotspot once, fully set up (reconfiguring a running hotspot restarts its
+  // DHCP, and a phone joining at that moment gets "Unable to join"). Phones must use the watch as their DNS
+  // server, or their "is there a sign-in page?" check never reaches us.
+  // No DHCP option 114 (captive portal URI): phones expect an HTTPS JSON address there, which we can't serve,
+  // and some then refuse the network. The ordinary check (any web address -> our page) opens the page.
   IPAddress ap_ip(192, 168, 4, 1);
   WiFi.softAPConfig(ap_ip, ap_ip, IPAddress(255, 255, 255, 0), IPAddress(192, 168, 4, 2), ap_ip);
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 2)
-  WiFi.AP.enableDhcpCaptivePortal();                 // DHCP option 114: newer Android / iPhone open the page from it
-#endif
+  WiFi.softAP(ws_ap, ws_ap_pw);
   ws_dns.setErrorReplyCode(DNSReplyCode::NoError);
   ws_dns.start(53, "*", WiFi.softAPIP());
   static bool routes = false;
@@ -1662,7 +1827,7 @@ void wifiConnectTo(int i) {
   if (ui_screen == SCR_WIFI_QR) uiWifiQrHint("Connecting...", ws_net[i].ssid, C_T_BLUE);
   else {
     uiNew(SCR_WIFI_QR);                              // an open network: a plain "connecting" screen
-    uiTextCentered(gfx, F_H2, "Connecting...", 200, C_T_BLUE, C_BG);
+    uiTextDots(F_H2, "Connecting...", 0, LCD_WIDTH, 200, C_T_BLUE);
     uiTextBox(gfx, F_BODY, ws_net[i].ssid, 20, 370, 244, UI_CENTER, C_DIM, C_BG);
     uiButton("Cancel", 60, 396, 290, 60, C_NEUTRAL, B_WIFI_CANCEL);
   }
@@ -1704,14 +1869,14 @@ void wifiSetupTick() {
 
   bool setup_screen = ui_screen == SCR_WIFI_QR;
   if (ws_state == 0 && ws_portal && !setup_screen) { wifiSetupStop(); return; }   // left the screen / fall alarm
-  if (ws_portal) { ws_dns.processNextRequest(); ws_web.handleClient(); }
+  if (ws_portal) for (int k = 0; k < 4; k++) ws_web.handleClient();   // phones send a burst of checks on joining (DNS runs on its own)
 
   if (ws_state == 0 && ws_portal) {
     if (millis() - ws_t0 > WS_PORTAL_MS) { wifiSetupStop(); uiShowWifi(); return; }
     int phones = WiFi.softAPgetStationNum();
     if (phones != ws_phones) {
       ws_phones = phones;
-      if (phones > 0 && !ws_failed) uiWifiQrHint("Phone connected", "No page? Open 192.168.4.1 in the browser", C_T_GREEN);
+      if (phones > 0 && !ws_failed) uiWifiQrHint("Phone connected: page opening...", "No page? Open 192.168.4.1 in the browser", C_T_GREEN);
     }
   } else if (ws_state == 1) {
     if (millis() - ws_t_conn > 800) wifiConnectTo(ws_pick);   // after the phone got its "connecting" page
@@ -1747,7 +1912,7 @@ void wifiSetupTick() {
 // From the loop: not connected and not setting up -> find the strongest saved network and join it (every 20 s).
 void wifiAutoTick() {
   if (ws_portal || ws_state != 0 || ws_scanning || ws_nsaved == 0) { ws_auto_scan = false; return; }
-  if (WiFi.status() == WL_CONNECTED) return;
+  if (WiFi.status() == WL_CONNECTED) { ws_retry_ms = WS_RETRY_MIN_MS; return; }
   if (ws_auto_scan) {
     int n = WiFi.scanComplete();
     if (n == WIFI_SCAN_RUNNING) return;
@@ -1762,76 +1927,101 @@ void wifiAutoTick() {
     ws_auto_t = millis();
     return;
   }
-  if (ws_auto_t != 0 && millis() - ws_auto_t < WS_RETRY_MS) return;   // give a join time; then look again
+  if (ws_auto_t != 0 && millis() - ws_auto_t < ws_retry_ms) return;   // give a join time; then look again
+  if (ws_auto_t != 0) ws_retry_ms = min(ws_retry_ms * 2, WS_RETRY_MAX_MS);   // nothing joined last time: back off
   ws_auto_t = millis();
   WiFi.disconnect(false, false);                     // stop a join that did not work, or the scan is refused
   ws_auto_scan = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
 }
 
 // ---------------- fall screens ----------------
-void uiFallLine3(const char* s) { uiTextBox(gfx, F_SMALL, s, 20, 370, 156, UI_CENTER, C_DIM, C_BG); }
+int ui_fall_phase = PH_ASK;
+
+// A status line. While listening it replaces "Answer out loud" (the heading); otherwise it goes under the buttons.
+void uiFallLine3(const char* s) {
+  if (ui_fall_phase == PH_LISTEN) {
+    const UiFont& f = uiTextWidth(F_H1, s) <= 370 ? F_H1 : F_H2;
+    uiTextDots(f, s, 20, 370, 204, C_INK);
+  } else {
+    uiTextDots(F_BODY_L, s, 20, 370, 350, C_INK);
+  }
+}
+
+// No answer: the warning under the buttons, counting down to the alert.
+void uiFallCountdown(int secs) {
+  char t[40];
+  snprintf(t, sizeof(t), "Alerting caregiver in %d s", secs);
+  uiTextCentered(gfx, F_BOLD25, "No answer.", 343, C_RED, C_BG);
+  uiTextBox(gfx, F_BOLD25, t, 20, 370, 371, UI_CENTER, C_RED, C_BG);
+}
 
 void uiListenTimer(int sec, int total) {
   char t[24];
   snprintf(t, sizeof(t), "00:%02d / 00:%02d", sec, total);
-  uiTextBox(gfx, F_BODY, t, 80, 250, 350, UI_CENTER, C_INK, C_BG);
+  uiTextBox(gfx, F_BODY, t, 80, 330, 362, UI_CENTER, C_INK, C_BG);
 }
 
 void uiFallLower(int phase) {
-  gfx->fillRect(0, 268, LCD_WIDTH, LCD_HEIGHT - 268, C_BG);
+  gfx->fillRect(0, 304, LCD_WIDTH, LCD_HEIGHT - 304, C_BG);
+  uiAnimDropBelow(304);
+  ui_fall_phase = phase;
+  uiTextDots(F_H1, phase == PH_LISTEN ? "Answer out loud" : "Are you okay?", 20, 370, 204, C_INK);
   ui_nbtn = 2;                                       // keep I'm OK and Call for help, drop Stop & submit
   if (phase == PH_LISTEN) {
-    uiTextCentered(gfx, F_H2, "Listening...", 308, C_T_BLUE, C_BG);
+    uiTextDots(F_H2, "Listening...", 0, LCD_WIDTH, 339, C_T_BLUE);
     uiListenTimer(0, UI_LISTEN_S);
     uiButton("Stop & submit", 60, 378, 290, 66, C_NEUTRAL, B_STOP);
   } else if (phase == PH_ASK) {
-    uiTextCentered(gfx, F_SMALL, "Listen to the question,", 320, C_DIM, C_BG);
-    uiTextCentered(gfx, F_SMALL, "then answer out loud", 348, C_DIM, C_BG);
+    uiTextCentered(gfx, F_SMALL, "Listen to the question,", 404, C_DIM, C_BG);
+    uiTextCentered(gfx, F_SMALL, "then answer out loud", 428, C_DIM, C_BG);
   } else if (phase == PH_COUNT) {
-    uiTextCentered(gfx, F_SMALL, "Tap a button, or press the", 320, C_DIM, C_BG);
-    uiTextCentered(gfx, F_SMALL, "side button if you are OK", 348, C_DIM, C_BG);
+    uiTextCentered(gfx, F_SMALL, "Tap a button, or press the", 412, C_DIM, C_BG);
+    uiTextCentered(gfx, F_SMALL, "side button if you are OK", 438, C_DIM, C_BG);
   } else {
-    uiTextCentered(gfx, F_H2, "Sending alert...", 330, C_T_AMBER, C_BG);
+    uiTextDots(F_H2, "Sending alert...", 0, LCD_WIDTH, 360, C_T_AMBER);
   }
 }
 
 void uiFallScreen(int phase) {
   uiNew(SCR_FALL);
   const char* t = "Fall detected";
-  int w = 38 + uiTextWidth(F_TITLE, t), x = (LCD_WIDTH - w) / 2;   // warning sign + title, centred together
-  uiText(gfx, F_ICON_MID, "W", x, 80, C_T_RED, C_BG);
-  uiText(gfx, F_TITLE, t, x + 38, 80, C_T_RED, C_BG);
-  uiTextCentered(gfx, F_H2, "Are you okay?", 124, C_INK, C_BG);
-  uiButton("I'm OK", 30, 180, 170, 76, C_MINT, B_OK);
-  uiButton("Call for help", 210, 180, 170, 76, C_RED_SOFT, B_HELP);
+  const UiGlyph* g = uiGlyph(F_ICON_HUGE, 'W');
+  uiTextCentered(gfx, F_ICON_HUGE, "W", 84 - (g->yo + g->h / 2), C_ALERT, C_BG);   // big warning sign, centred
+  uiTextCentered(gfx, F_ALERT, t, 156, C_ALERT, C_BG);
+  uiButtonF("I'm OK", 30, 226, 170, 76, C_MINT, B_OK, F_BTN_L, 16);
+  uiButtonF("Call for help", 210, 226, 170, 76, C_RED, B_HELP, F_BTN_L, 16);
   uiFallLower(phase);
 }
 
 void uiShowProcessing() {
   uiNew(SCR_PROC);
-  uiTitle("Processing...", 150, C_T_BLUE);
-  uiTextCentered(gfx, F_SMALL, "Understanding your", 200, C_DIM, C_BG);
-  uiTextCentered(gfx, F_SMALL, "response", 226, C_DIM, C_BG);
-  uiButton("I'm OK", 60, 290, 290, 64, C_MINT, B_OK);
-  uiButton("Need help", 60, 370, 290, 64, C_RED_SOFT, B_HELP);
+  uiTextDots(F_HUGE, "Processing...", 0, LCD_WIDTH, 118, C_T_BLUE);
+  uiTextCentered(gfx, F_SUB, "Understanding your", 194, C_INK, C_BG);
+  uiTextCentered(gfx, F_SUB, "response", 228, C_INK, C_BG);
+  uiButtonF("I'm OK", 60, 290, 290, 64, C_MINT, B_OK, F_BTN_L, 16);
+  uiButtonF("Need help", 60, 370, 290, 64, C_RED, B_HELP, F_BTN_L, 16);
 }
 
 void uiShowOk(const char* l1, const char* l2) {
   uiNew(SCR_OK);
-  uiCircleIcon("C", 140, C_MINT, C_BLACK);
-  uiTitle("You're OK", 238, C_INK);
-  if (l1) uiTextCentered(gfx, F_SMALL, l1, 284, C_DIM, C_BG);
-  if (l2) uiTextCentered(gfx, F_SMALL, l2, 311, C_DIM, C_BG);
+  uiCircleIcon("C", 108, C_MINT, C_BLACK);
+  uiTextCentered(gfx, F_TITLE_XL, "You're OK", 225, C_INK, C_BG);
+  if (l1) uiTextBox(gfx, F_MED25, l1, 20, 370, 291, UI_CENTER, C_DIM, C_BG);
+  if (l2) uiTextBox(gfx, F_MED25, l2, 20, 370, 320, UI_CENTER, C_DIM, C_BG);
   uiBottomButton("Return home", B_HOME, C_NEUTRAL);
 }
 
-void uiHelpStatus(const char* s, uint16_t c) { uiTextBox(gfx, F_SMALL_M, s, 20, 370, 262, UI_CENTER, c, C_BG); }
+void uiHelpStatus(const char* s, uint16_t c) {         // 25 px, or 19 px if a long line would not fit
+  if (strcmp(s, "Delivery pending") != 0) uiAnimStop();   // sent or failed: "Notifying caregiver..." stops moving
+  const UiFont& f = uiTextWidth(F_MED25, s) <= 370 ? F_MED25 : F_SMALL_M;
+  uiTextBox(gfx, f, s, 20, 370, 324, UI_CENTER, c, C_BG);
+}
 
 void uiShowHelp() {
   uiNew(SCR_HELP);
-  uiCircleIcon("W", 80, C_RED_SOFT, C_RED_DARK);
-  uiTitle("Help requested", 172, C_T_RED);
-  uiTextCentered(gfx, F_BODY, "Notifying caregiver...", 222, C_INK, C_BG);
+  uiCircleIcon("W", 114, C_RED_SOFT, C_RED_DARK);
+  uiTextCentered(gfx, F_TITLE_XL, "Help requested", 226, C_T_RED, C_BG);
+  uiTextDots(F_BODY_L, "Notifying caregiver...", 0, LCD_WIDTH, 290, C_INK);
   uiHelpStatus("Delivery pending", C_T_AMBER);
   uiBottomButton("Return home", B_HOME, C_NEUTRAL);
 }
@@ -1840,7 +2030,13 @@ void uiShowHelp() {
 void uiNavTick() {
   int x = 0, y = 0;
   int ev = uiTouchPoll(x, y);
-  if (ev == EV_NONE || ev == EV_PRESS) return;
+  if (ev == EV_NONE) return;
+  if (ev == EV_PRESS) {                              // a finger down keeps the screen on; on an off screen it only wakes
+    if (scr_state == 2) scr_swallow = true;
+    screenWake();
+    return;
+  }
+  if (scr_swallow) { scr_swallow = false; return; }
   ui_since = millis();
   bool settings_page = ui_screen == SCR_LANG || ui_screen == SCR_WIFI || ui_screen == SCR_DISPLAY ||
                        ui_screen == SCR_SOUND || ui_screen == SCR_CONTACTS || ui_screen == SCR_ABOUT;
@@ -1873,6 +2069,7 @@ void uiNavTick() {
     case B_WIFI_CHANGE: case B_WIFI_RESCAN: uiShowWifiScan(); break;
     case B_WIFI_BACK:    uiShowWifi(); break;
     case B_WIFI_CANCEL:  wifiSetupStop(); uiShowWifi(); break;
+    case B_WIFI_MANUAL:  uiWifiQrManual(); break;
     case B_WIFI_FORGET: {
       String cur = WiFi.SSID();
       wifiForget(cur.c_str());
@@ -2466,19 +2663,77 @@ int cvTap() {
   return CV_NO_TAP;
 }
 
-bool cvConnect(WiFiClientSecure& c) {
+// The HTTPS connect (DNS + TCP + TLS handshake) takes seconds. It used to run on the loop, so the screen froze
+// and taps were ignored until it ended. Now a helper task does it (its stack is static, so it takes no heap from
+// the TLS handshake) while the loop keeps the dots moving and watches the buttons.
+const uint32_t CV_CONNECT_MS = 10000;               // TCP connect limit; the TLS handshake has its own (below)
+const int      CV_HANDSHAKE_S = 12;
+static WiFiClientSecure* volatile cvj_client = nullptr;
+static volatile int cvj_state = 0;                  // 0 working, 1 connected, 2 failed
+static TaskHandle_t cvj_task = nullptr;
+static StaticTask_t cvj_tcb;
+static StackType_t  cvj_stack[12288];
+
+void cvConnWorker(void*) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    bool ok = cvj_client->connect(VOICE_HOST, 443, CV_CONNECT_MS);
+    cvj_state = ok ? 1 : 2;
+  }
+}
+
+void cvWorkerStart() {
+  if (!cvj_task)
+    cvj_task = xTaskCreateStaticPinnedToCore(cvConnWorker, "cvconnect", sizeof(cvj_stack) / sizeof(StackType_t),
+                                             nullptr, 1, cvj_stack, &cvj_tcb, 1);
+}
+
+// Wait ms, keeping the screen alive; a tap that counts ends it early (tap set).
+void cvIdle(uint32_t ms, int* tap, bool help_counts) {
+  uint32_t t0 = millis();
+  while (millis() - t0 < ms) {
+    uiAnimTick();
+    if (tap && !*tap) {
+      int t = cvTap();
+      if (t == CV_TAP_OK || (t == CV_TAP_HELP && help_counts)) { *tap = t; return; }
+    }
+    delay(20);
+  }
+}
+
+// One connect on the helper task. A tap is remembered at once; the connect itself can't be cut short, so this
+// still waits for it (at most the time limits above) before returning false.
+bool cvConnectOnce(WiFiClientSecure& c, int* tap, bool help_counts) {
+  if (!cvj_task) return c.connect(VOICE_HOST, 443, CV_CONNECT_MS);
+  cvj_client = &c;
+  cvj_state = 0;
+  xTaskNotifyGive(cvj_task);
+  while (cvj_state == 0) {
+    uiAnimTick();
+    if (tap && !*tap) {
+      int t = cvTap();
+      if (t == CV_TAP_OK || (t == CV_TAP_HELP && help_counts)) *tap = t;
+    }
+    delay(20);
+  }
+  return cvj_state == 1 && !(tap && *tap);
+}
+
+bool cvConnect(WiFiClientSecure& c, int* tap = nullptr, bool help_counts = true) {
 #ifdef STREAM_ROOT_CA
   c.setCACert(STREAM_ROOT_CA);
 #else
   c.setInsecure();                                  // prototype: encrypted, server not verified (as the ingest stream)
 #endif
+  c.setHandshakeTimeout(CV_HANDSHAKE_S);
   if (WiFi.status() != WL_CONNECTED) { Out.println("# voice: no Wi-Fi"); return false; }
   for (int i = 1; i <= 3; i++) {                    // a busy moment (memory, Wi-Fi) usually passes in a second
-    if (c.connect(VOICE_HOST, 443)) return true;
+    if (cvConnectOnce(c, tap, help_counts)) return true;
+    c.stop();
+    if (tap && *tap) return false;                  // I'm OK / Call for help while connecting
     Out.printf("# voice: could not connect to %s (try %d of 3, free heap %u, largest block %u)\n", VOICE_HOST, i,
                (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
-    c.stop();
-    if (i < 3) delay(1000);
+    if (i < 3) { cvIdle(1000, tap, help_counts); if (tap && *tap) return false; }
   }
   return false;
 }
@@ -2489,7 +2744,7 @@ bool cvConnect(WiFiClientSecure& c) {
 void cvHoldStream() {
 #if HAS_CLOUD
   uint32_t t0 = millis();
-  while (!sgstream::idle() && millis() - t0 < 6000) delay(20);
+  while (!sgstream::idle() && millis() - t0 < 6000) { uiAnimTick(); delay(20); }
   if (!sgstream::hold(true)) Out.println("# voice: the cloud stream didn't pause in time, connecting anyway");
 #endif
 }
@@ -2507,6 +2762,7 @@ bool cvWaitReply(WiFiClientSecure& c, uint32_t timeoutMs, int& tap, bool help_co
     int t = cvTap();
     if (t == CV_TAP_OK || (t == CV_TAP_HELP && help_counts)) { tap = t; return false; }
     if (!c.connected() || millis() - t0 > timeoutMs) return false;
+    uiAnimTick();
     delay(20);
   }
   return true;
@@ -2578,7 +2834,7 @@ bool cvPlayBody(WiFiClientSecure& c, int32_t len, int& tap) {
 // GET /prompt/<name> and play it.
 bool cvPlayPrompt(const char* name, uint32_t waitMs, int& tap) {
   WiFiClientSecure c;
-  if (!cvConnect(c)) return false;
+  if (!cvConnect(c, &tap)) return false;
   c.printf("GET /prompt/%s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", name, VOICE_HOST);
   int status; int32_t len; char r[16], nx[16];
   bool ok = cvWaitReply(c, waitMs, tap) && cvReadHeaders(c, status, len, r, nx) && status == 200;
@@ -2603,6 +2859,7 @@ bool cvUploadMic(WiFiClientSecure& c, int attempt, int& tap) {
   bool stop = false;                                // Stop & submit: the rest of the recording is sent as silence
   while (left > 0) {
     if (!stop && ++chunks % 12 == 0) {              // every ~0.1 s
+      uiAnimTick();
       int t = cvTap();
       if (t == CV_TAP_STOP) { stop = true; Out.println("# voice: Stop & submit"); }
       else if (t != CV_NO_TAP) { tap = t; return false; }
@@ -2648,9 +2905,9 @@ int cloudCheckInSteps() {
 
   for (int attempt = 1; attempt <= CV_MAX_ATTEMPTS; attempt++) {
     WiFiClientSecure c;
-    if (!cvConnect(c)) return CV_RES_FAILED;
+    if (!cvConnect(c, &tap)) return tap ? cvTapResult(tap) : CV_RES_FAILED;
     if (ui_screen != SCR_FALL) uiFallScreen(PH_LISTEN); else uiFallLower(PH_LISTEN);
-    uiFallLine3(attempt > 1 ? "Sorry, please say it again" : "Answer out loud now");
+    if (attempt > 1) uiFallLine3("Sorry, please say it again");   // the heading already says "Answer out loud"
     Out.printf("# voice: listening %lu s (attempt %d)\n", (unsigned long)CV_RECORD_S, attempt);
     if (!cvUploadMic(c, attempt, tap)) { c.stop(); return tap ? cvTapResult(tap) : CV_RES_FAILED; }
 
@@ -2690,7 +2947,8 @@ int cvSendAlert(const char* reason) {
 
 int cvSendAlertSteps(const char* reason) {
   WiFiClientSecure c;
-  if (!cvConnect(c)) return 0;
+  int tap0 = CV_NO_TAP;
+  if (!cvConnect(c, &tap0, false)) return tap0 == CV_TAP_OK ? -1 : 0;
   c.printf("POST /alert?device_id=%s&reason=%s&score=%.2f&event_id=%s HTTP/1.1\r\nHost: %s\r\nContent-Length: 0\r\n"
            "Connection: close\r\n\r\n", STREAM_DEVICE_ID, reason, cv_manual ? 0.0f : pend_score,
            cv_manual ? "" : cv_event_id, VOICE_HOST);
@@ -2729,13 +2987,14 @@ void raiseFallAlarm(float turn) {
   playFallAlertTone();                                  // same alert tone as the USB prototype
 
 #if HALT_ON_FALL
+  screenWake();                                       // the alert must be seen
   alarm_active   = true;
   help_sent      = false;
   alarm_start_ms = millis();
   last_alert_ms  = millis();
   user_ok_cancel = false;                              // a new alarm: the laptop's check-in may talk and listen
   uiFallScreen(HAS_CLOUD_VOICE ? PH_ASK : PH_COUNT);  // latest-ui: overrides whatever screen was showing
-  uiFallLine3(HAS_CLOUD_VOICE ? "Connecting..." : "Auto-alert in 30s");
+  if (HAS_CLOUD_VOICE) uiFallLine3("Connecting..."); else uiFallCountdown(30);
   Out.println("Check-in active on watch screen: tap I'm OK, tap Call for help, press BOOT, or send 'r'.");
   cv_failed  = false;
 #if HAS_CLOUD_VOICE
@@ -2770,7 +3029,7 @@ void runCloudCheckIn() {
       Out.println("# voice: cloud check-in failed: the on-watch buttons and the 30 s countdown take over");
       alarm_start_ms = millis();                       // a full 30 s from now
       uiFallScreen(PH_COUNT);
-      uiFallLine3("Auto-alert in 30s");
+      uiFallCountdown(30);
       break;
   }
   next_time = micros() + PERIOD_US;
@@ -3151,6 +3410,9 @@ void setup() {
   Out.printf("# laptop link: TCP port %u (espwatch.local)\n", TCP_PORT);
 #if HAS_CLOUD
   sgstream::begin();                    // CLOUD: network task on core 0; uses the Wi-Fi started above
+#if HAS_CLOUD_VOICE
+  cvWorkerStart();                      // helper task for the voice server's HTTPS connect (keeps the screen alive)
+#endif
   Out.printf("# cloud: streaming to %s as %s (30 s activity level changes, falls, heartbeat every %lu s)\n",
              STREAM_URL, STREAM_DEVICE_ID, (unsigned long)(STREAM_HEARTBEAT_MS / 1000));
 #elif CLOUD_STREAM
@@ -3218,7 +3480,23 @@ void setup() {
 }
 
 // ---------------- loop ----------------
+void screenTick() {
+  bool keep = alarm_active || ui_screen == SCR_WIFI_QR || ui_screen == SCR_WIFI_SCAN;
+  if (keep) { screenWake(); return; }
+  uint32_t idle = millis() - scr_active;
+  if (scr_state == 0 && idle >= SCR_DIM_MS) {
+    scr_state = 1;
+    ((Arduino_CO5300*)gfx)->setBrightness((uint8_t)max(ui_bright * 255 / 100 / 4, 10));
+  }
+  if (scr_state == 1 && idle >= SCR_OFF_MS) {
+    scr_state = 2;
+    ((Arduino_CO5300*)gfx)->setBrightness(0);
+    gfx->displayOff();
+  }
+}
+
 void loop() {
+  uiAnimTick();
   // 1. laptop link: accept a (new) TCP connection; the newest one wins
   if (server.hasClient()) {
     WiFiClient c = server.accept();
@@ -3277,6 +3555,7 @@ void loop() {
   if (!alarm_active) {
     static uint32_t boot_down_ms = 0;
     if (digitalRead(BTN_BOOT_PIN) == LOW) {
+      screenWake();                                  // a press wakes the screen; holding 3 s still calibrates
       if (boot_down_ms == 0) boot_down_ms = millis() | 1;
       else if (millis() - boot_down_ms >= CAL_HOLD_MS) { boot_down_ms = 0; runCalibration(); return; }
     } else {
@@ -3325,8 +3604,7 @@ void loop() {
             snprintf(t, sizeof(t), "Not sent yet - retrying in %d s", secs_left);
             uiHelpStatus(t, C_T_RED);
           } else {
-            snprintf(t, sizeof(t), "Auto-alert in %ds", secs_left);
-            uiFallLine3(t);
+            uiFallCountdown(secs_left);
           }
         }
       }
@@ -3419,6 +3697,7 @@ void loop() {
                WiFi.status() == WL_CONNECTED ? "up" : "down");
 #endif
   }
+  screenTick();                                    // battery: dim, then switch off, the screen when left alone
   homeTick();                                      // right after a sample: the most time before the next one
   uiNavTick();                                     // latest-ui: taps and swipes on the menus
   wifiSetupTick();                                 // latest-ui: Wi-Fi scan, setup hotspot and sign-in page

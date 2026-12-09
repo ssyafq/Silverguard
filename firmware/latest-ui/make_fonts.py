@@ -42,15 +42,26 @@ def dejavu(bold):
 ASCII = ''.join(chr(c) for c in range(0x20, 0x7F))
 # name, font file, pixel size, characters (a string, or {ascii code: unicode char} for icons)
 FONTS = [
-    ('F_CLOCK',   roboto('Medium'),  96, '-0123456789:'),
+    ('F_CLOCK',   roboto('Medium'), 135, '-0123456789:'),
     ('F_TITLE',   roboto('Bold'),    32, ASCII),
+    ('F_ALERT',   roboto('Bold'),    40, ASCII),   # "Fall detected" on the fall screens
+    ('F_H1',      roboto('Medium'),  32, ASCII),   # "Are you okay?"
+    ('F_HUGE',    roboto('Bold'),    60, ' QuickHelpProcesing.'),   # Quick Help / Processing titles (only their letters)
+    ('F_TITLE_XL', roboto('Bold'),   50, " HelpYou'reOKquestd"),        # "Help requested", "You're OK"
+    ('F_BTN_XL',  roboto('Bold'),    35, ' Sendhlpart'),                # "Send help alert"
+    ('F_BTN_L',   roboto('Bold'),    30, ASCII),   # big buttons on the fall and processing screens
+    ('F_SUB',     roboto('Medium'),  30, ASCII),   # date, subtitles, "Understanding your response"
+    ('F_BODY_L',  roboto('Medium'),  27, ASCII),   # "Notifying caregiver...", network name
+    ('F_MED25',   roboto('Medium'),  25, ASCII),   # status lines under big titles
+    ('F_BOLD25',  roboto('Bold'),    25, ASCII),   # countdown warning
+    ('F_BTN_B',   roboto('Bold'),    22, ASCII),   # Settings rows
     ('F_H2',      roboto('Medium'),  26, ASCII),
     ('F_BTN',     roboto('Medium'),  22, ASCII),
     ('F_BODY',    roboto('Medium'),  23, ASCII),   # Medium, not Regular: thin strokes are hard to read on the watch
     ('F_SMALL',   roboto('Medium'),  20, ASCII),
     ('F_SMALL_M', roboto('Medium'),  19, ASCII),
     ('F_ICON_BIG',   dejavu(True), 52, {ord('C'): '✓', ord('P'): '☎', ord('W'): '⚠'}),  # check, phone, warning
-    ('F_ICON_MID',   dejavu(True), 30, {ord('W'): '⚠'}),                                         # warning (titles)
+    ('F_ICON_HUGE',  dejavu(True), 76, {ord('W'): '⚠'}),                                         # warning (fall screens)
     ('F_ICON_SMALL', dejavu(True), 24, {ord('C'): '✓', ord('>'): '›'}),                     # check, list chevron
 ]
 

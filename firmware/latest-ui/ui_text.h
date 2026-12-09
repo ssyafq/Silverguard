@@ -117,6 +117,36 @@ static void uiShape(Arduino_GFX* gfx, int x, int y, int w, int h, int r, uint16_
   }
 }
 
+// The same rounded rectangle with an edge of `border` px in colour bc, drawn in one pass. (Two uiShape calls on top
+// of each other leave specks: the inner shape's square corners poke out past the outer shape's rounded ones.)
+static void uiShapeEdged(Arduino_GFX* gfx, int x, int y, int w, int h, int r, uint16_t c, uint16_t bg, int border,
+                         uint16_t bc) {
+  int bx = x & ~1, by = y & ~1;
+  int bw = ((x + w + 1) & ~1) - bx, bh = ((y + h + 1) & ~1) - by;
+  if (bx < 0 || bx + bw > UI_MAX_W || bw <= 0 || bh <= 0) return;
+  float cx = x + w * 0.5f, cy = y + h * 0.5f, hx = w * 0.5f - r, hy = h * 0.5f - r;
+  uint16_t edge[16];
+  for (int a = 0; a < 16; a++) edge[a] = uiBlend(bg, bc, a);
+  for (int y0 = 0; y0 < bh; y0 += UI_STRIP) {
+    int rows = min(UI_STRIP, bh - y0);
+    for (int ry = 0; ry < rows; ry++) {
+      float qy = fabsf(by + y0 + ry + 0.5f - cy) - hy;
+      uint16_t* out = ui_strip + ry * bw;
+      for (int sx = 0; sx < bw; sx++) {
+        float qx = fabsf(bx + sx + 0.5f - cx) - hx;
+        float d;
+        if (qx > 0 && qy > 0) d = sqrtf(qx * qx + qy * qy) - r;
+        else d = (qx > qy ? qx : qy) - r;
+        float co = 0.5f - d, ci = 0.5f - (d + border);      // coverage of the outer edge, and of the inside
+        int ao = co <= 0 ? 0 : co >= 1 ? 15 : (int)(co * 15 + 0.5f);
+        int ai = ci <= 0 ? 0 : ci >= 1 ? 15 : (int)(ci * 15 + 0.5f);
+        out[sx] = uiBlend(edge[ao], c, ai);
+      }
+    }
+    gfx->draw16bitRGBBitmap(bx, by + y0, ui_strip, bw, rows);
+  }
+}
+
 static inline void uiDisc(Arduino_GFX* gfx, int cx, int cy, int rad, uint16_t c, uint16_t bg) {
   uiShape(gfx, cx - rad, cy - rad, 2 * rad, 2 * rad, rad, c, bg);
 }
