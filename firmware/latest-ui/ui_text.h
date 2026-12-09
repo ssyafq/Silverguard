@@ -9,7 +9,14 @@
 #include <Arduino_GFX_Library.h>
 
 typedef struct { uint32_t off; uint8_t w, h, adv; int8_t xo, yo; } UiGlyph;   // yo: top of the box vs the baseline
-typedef struct { const uint8_t* bits; const UiGlyph* g; uint8_t first, last, ascent, descent; } UiFont;
+// xc / xg: the Chinese and Tamil glyphs (sorted codes and their glyphs; nx of them), after the ASCII range.
+typedef struct {
+  const uint8_t* bits; const UiGlyph* g; uint8_t first, last, ascent, descent;
+  const uint16_t* xc; const UiGlyph* xg; uint16_t nx;
+} UiFont;
+
+// Every string drawn goes through uiTr (ui_lang.h): English words come out in the watch's language.
+const char* uiTr(const char* s);
 
 enum { UI_LEFT = 0, UI_CENTER = 1, UI_RIGHT = 2 };
 
@@ -26,15 +33,34 @@ static inline uint16_t uiBlend(uint16_t bg, uint16_t fg, uint8_t a) {   // a = 0
   return (uint16_t)((r << 11) | (g << 5) | b);
 }
 
-static inline const UiGlyph* uiGlyph(const UiFont& f, char c) {
-  uint8_t u = (uint8_t)c;
-  if (u < f.first || u > f.last) u = (f.first <= '?' && f.last >= '?') ? '?' : f.first;
-  return &f.g[u - f.first];
+// The next character of a UTF-8 string (Chinese, and Tamil private codes, are 3 bytes); p moves past it.
+static inline uint32_t uiNextChar(const char*& p) {
+  uint8_t c = (uint8_t)*p++;
+  if (c < 0x80) return c;
+  int n = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : 1;
+  uint32_t cp = c & (0x3F >> n);
+  for (int i = 0; i < n && (*p & 0xC0) == 0x80; i++) cp = (cp << 6) | (*p++ & 0x3F);
+  return cp;
+}
+
+static inline const UiGlyph* uiGlyph(const UiFont& f, uint32_t c) {
+  if (c >= 0x80) {                                   // binary search of the Chinese / Tamil glyphs
+    int lo = 0, hi = (int)f.nx - 1;
+    while (lo <= hi) {
+      int mid = (lo + hi) / 2;
+      if (f.xc[mid] == c) return &f.xg[mid];
+      if (f.xc[mid] < c) lo = mid + 1; else hi = mid - 1;
+    }
+    c = '?';
+  }
+  if (c < f.first || c > f.last) c = (f.first <= '?' && f.last >= '?') ? '?' : f.first;
+  return &f.g[c - f.first];
 }
 
 static int uiTextWidth(const UiFont& f, const char* s) {
+  s = uiTr(s);
   int w = 0;
-  for (; *s; s++) w += uiGlyph(f, *s)->adv;
+  while (*s) w += uiGlyph(f, uiNextChar(s))->adv;
   return w;
 }
 
@@ -44,6 +70,7 @@ static int uiLineHeight(const UiFont& f) { return f.ascent + f.descent; }
 // painted (background where there is no text). bw <= 0: the box is just the text's own width at x = bx.
 static void uiTextBox(Arduino_GFX* gfx, const UiFont& f, const char* s, int bx, int bw, int baseline, int align,
                       uint16_t fg, uint16_t bg) {
+  s = uiTr(s);
   int tw = uiTextWidth(f, s);
   if (bw <= 0) { bw = tw; }
   int x = align == UI_CENTER ? bx + (bw - tw) / 2 : align == UI_RIGHT ? bx + bw - tw : bx;
@@ -56,15 +83,22 @@ static void uiTextBox(Arduino_GFX* gfx, const UiFont& f, const char* s, int bx, 
   if (bw & 1) bw++;                                  // bx is even and UI_MAX_W is even, so this still fits
   uint16_t pal[16];
   for (int a = 0; a < 16; a++) pal[a] = uiBlend(bg, fg, a);
-  int top = baseline - f.ascent, h = uiLineHeight(f);
+  int asc = f.ascent, desc = f.descent;               // Tamil letters may reach a little past the line: grow the box
+  for (const char* p = s; *p;) {
+    uint32_t c = uiNextChar(p);
+    if (c < 0x80) continue;
+    const UiGlyph* g = uiGlyph(f, c);
+    asc = max(asc, -(int)g->yo); desc = max(desc, (int)g->h + g->yo);
+  }
+  int top = baseline - asc, h = asc + desc;
   if (top & 1) { top--; h++; }
   if (h & 1) h++;
   for (int y0 = 0; y0 < h; y0 += UI_STRIP) {
     int rows = min(UI_STRIP, h - y0);
     for (int i = 0; i < bw * rows; i++) ui_strip[i] = bg;
     int pen = x;
-    for (const char* p = s; *p; p++) {
-      const UiGlyph* g = uiGlyph(f, *p);
+    for (const char* p = s; *p;) {
+      const UiGlyph* g = uiGlyph(f, uiNextChar(p));
       int gx0 = pen + g->xo, gy0 = baseline + g->yo;        // glyph box on the screen
       int stride = (g->w + 1) / 2;
       for (int r = 0; r < rows; r++) {

@@ -8,6 +8,10 @@ https://claude.ai/artifact/MVrkEBQ6zgyJ8tUGjqxL4A
   Roboto text (anti-aliased, 4 bits per pixel), made by `make_fonts.py` into `ui_fonts.h`, drawn by `ui_text.h`.
 - **Pages:** Quick Help (swipe right) / Home (clock) / Settings (swipe left), with page dots on each (tap a grey one).
   Quick Help = Send help alert. Settings = Wi-Fi, Display, Sound, Language, Emergency contacts, About.
+- **Languages:** English, Mandarin Chinese, Malay, Tamil (Settings > Language, saved). The screens switch, and the
+  voice check-in asks and listens in that language only (`?lang=` on `/prompt` and `/checkin`), which is shorter
+  than English then Mandarin. Words: `ui_strings.py` (Chinese, Malay and Tamil written by Claude: have a native
+  speaker check them). Tamil letters are shaped with HarfBuzz and stored as one picture per written unit.
 - **Fall:** Fall detected / Are you okay? (I'm OK, Call for help) -> Listening -> Processing -> You're OK or Help requested.
 - **Wi-Fi, like a phone:** no `wifi_config.h` any more. The watch remembers up to 5 networks it has joined (flash,
   most recent first) and joins the strongest one in range at boot and whenever it is not connected (every 20 s).
@@ -18,7 +22,9 @@ https://claude.ai/artifact/MVrkEBQ6zgyJ8tUGjqxL4A
 - **Screen quirk:** the CO5300 only takes drawing windows with an even start column and even width/height. Text and
   shapes go through `uiTextBox` / `uiShape` in `ui_text.h`, which keep to this (odd sizes drew slanted text and stray lines).
 
-Regenerate the fonts: `python make_fonts.py` (Pillow; matplotlib for the DejaVu icon glyphs; Roboto in `fonts/`, Apache 2.0).
+Regenerate the fonts and the word table: `python make_fonts.py` → `ui_fonts.h` + `ui_lang.h` (Pillow, uharfbuzz,
+freetype-py; matplotlib for the DejaVu icon glyphs; Roboto in `fonts/`, Apache 2.0; Noto Sans SC / Tamil, OFL,
+downloaded into `fonts/` on the first run and not in git). It warns about any translation too wide for its space.
 
 Everything below is the README of `esp32W-models-upgraded`, which this sketch is built on.
 

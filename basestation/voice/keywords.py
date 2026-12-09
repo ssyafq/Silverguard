@@ -34,6 +34,15 @@ HELP_WORDS_ZH = [
     "站不起", "跌倒", "摔", "头晕", "医生", "救护车", "不行", "受伤", "流血", "不能动",
 ]
 
+# Malay (whole words, like English) and Tamil (parts of words, like Chinese: Tamil endings change).
+HELP_WORDS_MS = ["tolong", "sakit", "jatuh", "tak boleh", "tidak boleh", "pening", "bantu", "bantuan", "luka",
+                 "tak larat", "tidak larat", "tak okey", "tidak okey", "tak ok", "tidak ok"]
+HELP_WORDS_TA = ["உதவி", "வலி", "விழுந்", "முடியவில்லை", "காப்பாற்று", "மயக்க", "அடிபட்ட", "டாக்டர்", "ஆம்புலன்ஸ்"]
+OK_WORDS_MS = ["okey", "baik", "sihat", "tak apa", "tidak apa", "ya", "boleh", "selamat"]
+OK_WORDS_TA = ["நலம்", "நலமாக", "சரி", "பரவாயில்லை", "ஆம்", "நன்றாக", "ஒன்றுமில்லை"]
+WEAK_HELP_MS = ["tak", "tidak", "bukan"]
+WEAK_HELP_TA = ["இல்லை"]
+
 # Weak help: "no" on its own answers "Are you okay?" with no — but "No, no, I'm fine" is ok.
 # So these only count as help when no ok word is present.
 WEAK_HELP_EN = ["no", "nope", "not"]
@@ -72,10 +81,13 @@ def classify_keywords(transcript: str) -> str:
     for p in OK_PHRASES:                    # "no problem" must not trigger the help word "no"
         text = text.replace(p, " ")
 
-    if _has_en(text, HELP_WORDS_EN) or _has_zh(text, HELP_WORDS_ZH):
+    if (_has_en(text, HELP_WORDS_EN) or _has_zh(text, HELP_WORDS_ZH) or _has_en(text, HELP_WORDS_MS)
+            or _has_zh(text, HELP_WORDS_TA)):
         return "help"                       # safety first: any strong help word wins
-    if ok_by_phrase or _has_en(text, OK_WORDS_EN) or _has_zh(text, OK_WORDS_ZH):
+    if (ok_by_phrase or _has_en(text, OK_WORDS_EN) or _has_zh(text, OK_WORDS_ZH) or _has_en(text, OK_WORDS_MS)
+            or _has_zh(text, OK_WORDS_TA)):
         return "ok"
-    if _has_en(text, WEAK_HELP_EN) or _has_zh(text, WEAK_HELP_ZH):
+    if (_has_en(text, WEAK_HELP_EN) or _has_zh(text, WEAK_HELP_ZH) or _has_en(text, WEAK_HELP_MS)
+            or _has_zh(text, WEAK_HELP_TA)):
         return "help"                       # a bare "no" / "不是"
     return "none"                           # words, but nothing we recognise → unclear

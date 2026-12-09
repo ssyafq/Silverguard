@@ -455,6 +455,53 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-10: Language setting works: screens and the voice check-in follow it (flashed; server deployed)
+- **Flashed** to the watch (COM8, hash verified, 2,893,811 bytes = 91% of flash). The boot self-tests all PASS. The log showed `# ui: language set to Malay` while the watch was being tried.
+- **Deployed** the voice server as revision `silverguard-voice-00016-vg4` (CPU, memory, env vars and access unchanged). The Malay and Tamil clips were made beforehand and shipped in the image.
+  - `/health` ok.
+  - `/prompt/question?lang=en|ms|ta` returns one language, about 4.8–5.1 s.
+  - Without `lang` it returns English + Mandarin, about 9 s, so each question is about 4 s shorter.
+- **Watch (`firmware/latest-ui/`):**
+  - `ui_strings.py` (new): every word on the screens in English, Mandarin Chinese, Malay and Tamil (120 strings).
+    - The Chinese, Malay and Tamil were written by Claude (an AI). A native speaker should check them, especially the fall screens.
+    - In Tamil, "caregiver" is the shorter காப்பாளர், so the words fit the screen.
+  - `make_fonts.py`: now also writes `ui_lang.h` (the word table, `uiTr`).
+    - Each font gets only the Chinese characters and Tamil letters its words use.
+    - Tamil is shaped with HarfBuzz (uharfbuzz + freetype-py). Each written unit (a consonant with its vowel sign) is one glyph, with a private code (U+E000+, 94 units).
+    - Tamil is drawn a little narrower (Noto's width axis at 80).
+    - The tool warns about any translation too wide for its space. None are left.
+    - Glyph data is now 611 KB (was 242 KB).
+  - Noto Sans SC and Noto Sans Tamil (OFL) are downloaded into `fonts/` on the first run. They are git-ignored (17 MB).
+  - `ui_text.h`:
+    - Text is UTF-8.
+    - `UiFont` has a sorted table of extra glyphs (binary search).
+    - Every string drawn goes through `uiTr`, so English call sites stay as they are.
+    - A line with tall Tamil letters gets a taller box, so nothing is cut off.
+  - `latest-ui.ino`:
+    - `#include "ui_lang.h"`.
+    - `uiFit` drops to a smaller font when a translation is too long (big buttons, the status pill, Fall detected, Checking..., You're OK, Help requested, Send help alert).
+    - The date is in the chosen language (Chinese: 12月3日 周日).
+    - Formatted lines (countdowns, battery charging, Wi-Fi list, hotspot hint) use translated formats.
+    - Bigger buffers for 3-byte letters.
+    - The Language list shows each language in its own script (English, 中文, Bahasa Melayu, தமிழ்).
+    - `/prompt/<name>?lang=` and `/checkin?...&lang=` send the setting.
+- **Voice server:**
+  - `wifi_server.py`: `?lang=en|zh|ms|ta`.
+    - The question and the reply are spoken in that language only. Before, English then Mandarin.
+    - Whisper is told the language (`language=`, so no detection step) and uses that language's hint (`stt_initial_prompts`).
+    - With no `lang` (older watches), it behaves as before.
+    - The warm-up makes every prompt in every language.
+  - `basestation/config.yaml`: Malay and Tamil lines (Claude-written, need checking). Voices `ms-MY-YasminNeural` and `ta-SG-VenbaNeural`.
+  - `speak.py`: a voice per language code.
+  - `understand.py`: the prompt knows the question may be in Malay or Tamil, with examples.
+  - `keywords.py`: Malay and Tamil backup words.
+- `tests/test_languages.py` (new):
+  - Malay and Tamil keywords.
+  - Every line exists in every language.
+  - `?lang=` parsing.
+  - A prompt in one language is spoken in that language only.
+- Full suite: 185 passed.
+
 ### 2026-12-10: Easier for older users: a way back on every page, nothing tiny, plain words (flashed; canvas matches)
 - Flashed to the watch on COM8 (upload hash verified).
 - Canvas (Claude artifact, version 1796833464-87de): the same changes were applied to the artboards (layout, sizes and wording), so the canvas and the watch match again. 19 artboards were updated. WifiPortal and the Piece artboards are unchanged.

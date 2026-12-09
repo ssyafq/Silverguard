@@ -21,9 +21,10 @@ from basestation.voice.settings import voice_config
 SYSTEM_PROMPT = """\
 You sort an older adult's spoken reply during a safety check-in.
 A wrist sensor flagged a possible problem (the reason is given), and a speaker asked them
-"Are you okay?" in English and Mandarin. Their reply was turned into text by speech
-recognition, so it may contain recognition mistakes. It may be in English, Mandarin,
-Singlish, Malay, or a mix, in simplified or traditional Chinese.
+"Are you okay?" in the language their watch is set to (English, Mandarin, Malay or Tamil),
+or in English and Mandarin. Their reply was turned into text by speech recognition, so it
+may contain recognition mistakes. It may be in English, Mandarin, Singlish, Malay, Tamil,
+or a mix, in simplified or traditional Chinese.
 
 Choose exactly one label:
 - ok: they say they are fine, not hurt, or don't need help.
@@ -38,7 +39,9 @@ Safety rules:
 
 Examples:
 "yes I'm okay" -> ok | "我没事" -> ok | "can, can, no need" -> ok | "I'm fine lah" -> ok
+"saya okey" -> ok | "tak apa, boleh" -> ok | "நான் நலமாக இருக்கிறேன்" -> ok | "பரவாயில்லை" -> ok
 "help me" -> help | "好痛啊" -> help | "I cannot get up" -> help | "no" -> help | "头晕, dizzy" -> help
+"tolong, sakit" -> help | "tak boleh bangun" -> help | "உதவி" -> help | "வலிக்கிறது" -> help | "இல்லை" -> help
 "" -> none | "uh... hmm" -> none | "thank you for watching" -> none
 """
 

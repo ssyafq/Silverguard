@@ -7,7 +7,7 @@
 //          activity model, the cloud stream and the cloud voice check-in are unchanged):
 //          Home: Wi-Fi + battery, clock, date, "Fall detection active", page dots.
 //          Swipe right (or tap the left dot): Quick Help = Send help alert. Swipe left (or tap the right dot):
-//          Settings = Wi-Fi, Display (brightness), Sound (volume), Language (saved; screens stay English for now),
+//          Settings = Wi-Fi, Display (brightness), Sound (volume), Language (screens and the voice check-in follow it),
 //          Emergency contacts, About device.
 //          A fall, from any screen: "Fall detected / Are you okay?" with I'm OK and Call for help, then
 //          Listening (timer, Stop & submit) -> Processing -> You're OK, or Help requested (delivery status).
@@ -156,6 +156,7 @@
 #if ENABLE_SCREEN
   #include <Arduino_GFX_Library.h>
   #include "ui_fonts.h"     // latest-ui: anti-aliased fonts (make_fonts.py) + their renderer (ui_text.h)
+  #include "ui_lang.h"      // the words in English, Chinese, Malay and Tamil (ui_strings.py -> make_fonts.py)
   #define HAS_ARDUINO_GFX 1
 #else
   #error "latest-ui is the screen UI: it needs ENABLE_SCREEN 1 and GFX Library for Arduino"
@@ -964,7 +965,7 @@ int      ui_bright = 80;                             // screen brightness % (sav
 int      cur_har   = -1;                             // latest still / moving answer (runModels); not shown any more
 const char* LANG_NAMES[4] = {"English", "Mandarin Chinese", "Malay", "Tamil"};
 
-char     h_clock[6] = "", h_date[24] = "";           // what the home screen shows now ("" = not drawn)
+char     h_clock[6] = "", h_date[64] = "";           // what the home screen shows now ("" = not drawn)
 int      h_wifi = -1, h_batt = -2;
 bool     h_chg = false;
 
@@ -1061,7 +1062,11 @@ void uiNew(int screen) {
 }
 
 // Big buttons (fall, Quick Help) use a larger bold font and radius; the text is centred on the box either way.
-void uiButtonF(const char* label, int x, int y, int w, int h, uint16_t bg, int id, const UiFont& f, int r) {
+// The first font if s fits in maxw, else the second (long Malay / Tamil words). ui_strings.py lists both fonts.
+const UiFont& uiFit(const UiFont& a, const UiFont& b, const char* s, int maxw) { return uiTextWidth(a, s) <= maxw ? a : b; }
+
+void uiButtonF(const char* label, int x, int y, int w, int h, uint16_t bg, int id, const UiFont& f0, int r) {
+  const UiFont& f = &f0 == &F_BTN_L ? uiFit(F_BTN_L, F_BOLD25, label, w - 10) : f0;
   uiShape(gfx, x, y, w, h, r, bg, C_BG);
   int base = y + h / 2 + (f.ascent * 3 / 4 + 1) / 2;              // capitals (~3/4 of the ascent) centred
   uiTextCentered(gfx, f, label, base, bg == C_NEUTRAL ? C_WHITE : C_BLACK, bg, x, w);   // mint / red: black
@@ -1078,7 +1083,7 @@ void uiTitle(const char* s, int baseline, uint16_t c) { uiTextCentered(gfx, F_TI
 // Text ending in "..." is drawn by uiTextDots: the words stay put (left edge fixed where the full text would be
 // centred) and only the dots change. uiAnimTick redraws them; it runs from loop() and from every wait for the server,
 // so the screen keeps moving while the watch is busy.
-struct UiAnim { const UiFont* f; char base[48]; int x, w, baseline; uint16_t fg; int n; };
+struct UiAnim { const UiFont* f; char base[128]; int x, w, baseline; uint16_t fg; int n; };
 UiAnim   ui_anim[3];
 int      ui_nanim = 0;
 uint32_t ui_anim_t = 0;
@@ -1098,7 +1103,7 @@ void uiAnimDropAt(int baseline) {
 
 void uiAnimDraw(int i) {                               // an index, not UiAnim&: Arduino puts prototypes above structs
   UiAnim& a = ui_anim[i];
-  char t[56];
+  char t[136];
   snprintf(t, sizeof(t), "%s%.*s", a.base, a.n, "...");
   uiTextBox(gfx, *a.f, t, a.x, a.w, a.baseline, UI_LEFT, a.fg, C_BG);
 }
@@ -1106,6 +1111,7 @@ void uiAnimDraw(int i) {                               // an index, not UiAnim&:
 // s centred in [bx, bx + bw) at baseline; if it ends in "...", the dots animate.
 void uiTextDots(const UiFont& f, const char* s, int bx, int bw, int baseline, uint16_t fg) {
   uiAnimDropAt(baseline);
+  s = uiTr(s);                                         // translated words keep the "..." at the end
   size_t n = strlen(s);
   uiTextBox(gfx, f, s, bx, bw, baseline, UI_CENTER, fg, C_BG);
   if (n < 4 || strcmp(s + n - 3, "...") != 0 || ui_nanim >= 3) return;
@@ -1182,7 +1188,7 @@ int wifiLevel() {
 }
 
 void uiHomeWifi(int level) {
-  gfx->fillRect(36, 20, 184, 36, C_BG);
+  gfx->fillRect(36, 20, 190, 36, C_BG);
   const char* s = level ? "Wi-Fi" : "No Wi-Fi";
   uint16_t c = level == 2 ? C_T_GREEN : level == 1 ? C_T_AMBER : C_T_RED;
   uiWifiIcon(40, 22, c);
@@ -1235,7 +1241,7 @@ void homeTick(bool all = false) {
   if (!all && millis() - last_check < 250) return;
   last_check = millis();
 
-  char hhmm[6], date[24];
+  char hhmm[6], date[64];
   if (clockValid()) {
     static const char* WD[7]  = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
     static const char* MO[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
@@ -1243,7 +1249,8 @@ void homeTick(bool all = false) {
     struct tm t;
     localtime_r(&now, &t);
     snprintf(hhmm, sizeof(hhmm), "%02d:%02d", t.tm_hour, t.tm_min);
-    snprintf(date, sizeof(date), "%s, %d %s", WD[t.tm_wday], t.tm_mday, MO[t.tm_mon]);
+    if (ui_lang == 1) snprintf(date, sizeof(date), uiTr("%s, %d %s"), uiTr(MO[t.tm_mon]), t.tm_mday, uiTr(WD[t.tm_wday]));
+    else              snprintf(date, sizeof(date), uiTr("%s, %d %s"), uiTr(WD[t.tm_wday]), t.tm_mday, uiTr(MO[t.tm_mon]));
   } else {
     strcpy(hhmm, "--:--");
     strcpy(date, "Time not set yet");
@@ -1281,11 +1288,12 @@ void drawHome() {                                    // whole screen (boot, afte
   const char* s = "Fall detection active";
   int py = home_nowifi ? 286 : 294;
   uiShape(gfx, 66, py, 278, 44, 22, C_MINT, C_BG);
-  int w = 22 + uiTextWidth(F_BODY, s), x = (LCD_WIDTH - w) / 2;
+  const UiFont& pf = uiFit(F_BODY, F_SMALL, s, 250);
+  int w = 22 + uiTextWidth(pf, s), x = (LCD_WIDTH - w) / 2;
   uiDisc(gfx, x + 6, py + 22, 6, C_GREEN_DARK, C_MINT);
-  uiText(gfx, F_BODY, s, x + 22, py + 30, C_BLACK, C_MINT);
+  uiText(gfx, pf, s, x + 22, py + 30, C_BLACK, C_MINT);
   uiText(gfx, F_MED25, "< Quick Help", 34, 446, C_DIM, C_BG);       // where each swipe goes, either side of the dots
-  uiTextBox(gfx, F_MED25, "Settings >", 266, 110, 446, UI_RIGHT, C_DIM, C_BG);
+  uiTextBox(gfx, F_MED25, "Settings >", 226, 150, 446, UI_RIGHT, C_DIM, C_BG);
   uiDots(1);
   homeTick(true);
 }
@@ -1296,7 +1304,8 @@ void uiShowQuick() {
   uiTextCentered(gfx, F_HUGE, "Quick Help", 134, C_INK, C_BG);
   uiTextCentered(gfx, F_SUB, "Get help anytime", 184, C_DIM, C_BG);
   uiShapeEdged(gfx, 72, 214, 264, 128, 30, C_RED, C_BG, 3, C_WHITE);        // red button with a 3 px white edge
-  uiTextCentered(gfx, F_BTN_XL, "Send help alert", 214 + 64 + (F_BTN_XL.ascent * 3 / 4 + 1) / 2, C_BLACK, C_RED, 76, 256);
+  const UiFont& sf = uiFit(F_BTN_XL, F_BTN_L, "Send help alert", 240);
+  uiTextCentered(gfx, sf, "Send help alert", 214 + 64 + (sf.ascent * 3 / 4 + 1) / 2, C_BLACK, C_RED, 76, 256);
   uiAddBtn(72, 214, 264, 128, B_SOS);
   uiBottomButton("Return home", B_HOME, C_NEUTRAL);
   uiDots(0);
@@ -1329,7 +1338,7 @@ void uiShowLanguage() {
     bool sel = i == ui_lang;
     uint16_t bg = sel ? C_MINT : C_BG;
     if (sel) uiShape(gfx, 50, y, 310, 44, 12, C_MINT, C_BG);
-    uiText(gfx, sel ? F_BOLD25 : F_MED25, LANG_NAMES[i], 66, y + 31, sel ? C_BLACK : C_INK, bg);
+    uiText(gfx, sel ? F_BOLD25 : F_MED25, LANG_NATIVE[i], 66, y + 31, sel ? C_BLACK : C_INK, bg);
     if (sel) uiTextBox(gfx, F_ICON_SMALL, "C", 300, 44, y + 31, UI_RIGHT, C_BLACK, C_MINT);
     uiAddBtn(50, y, 310, 44, B_LANG0 + i);
   }
@@ -1358,9 +1367,11 @@ void uiShowContacts() {
 }
 
 void uiShowAbout() {
-  char batt[12], dev[32];
+  char batt[64], dev[32];
   int pct = readBatteryPercent();
-  if (pct < 0) strcpy(batt, "-"); else snprintf(batt, sizeof(batt), "%d%%%s", pct, batteryCharging() ? " (charging)" : "");
+  if (pct < 0) strcpy(batt, "-");
+  else if (batteryCharging()) snprintf(batt, sizeof(batt), uiTr("%d%% (charging)"), pct);
+  else snprintf(batt, sizeof(batt), "%d%%", pct);
 #if HAS_CLOUD
   snprintf(dev, sizeof(dev), "%s", STREAM_DEVICE_ID);
 #else
@@ -1636,7 +1647,7 @@ void uiShowWifi() {
   uiNew(SCR_WIFI);
   uiTitle("Wi-Fi", 92, C_INK);
   bool up = WiFi.status() == WL_CONNECTED;
-  char net[33], status[40];
+  char net[33], status[64];
   if (up) {
     strlcpy(net, WiFi.SSID().c_str(), sizeof(net));
     strcpy(status, "Connected");
@@ -1669,10 +1680,11 @@ void uiWifiScanList() {
     uint16_t bg = cur ? C_MINT : C_NEUTRAL, fg = cur ? C_BLACK : C_INK;
     uiShape(gfx, 40, y, 330, 44, 12, bg, C_BG);
     const char* q = ws_net[i].rssi >= -60 ? "Strong" : ws_net[i].rssi >= -72 ? "Good" : "Weak";
-    char right[16];
-    if (cur) strcpy(right, "Connected");
-    else if (saved) strcpy(right, "Saved");
-    else snprintf(right, sizeof(right), "%s%s", ws_net[i].open ? "Open, " : "", q);
+    char right[64];
+    if (cur) strlcpy(right, uiTr("Connected"), sizeof(right));
+    else if (saved) strlcpy(right, uiTr("Saved"), sizeof(right));
+    else if (ws_net[i].open) snprintf(right, sizeof(right), uiTr("Open, %s"), uiTr(q));
+    else strlcpy(right, uiTr(q), sizeof(right));
     int rw = uiTextWidth(F_SMALL, right);
     uiTextBox(gfx, F_BTN, ws_net[i].ssid, 56, 288 - rw, y + 30, UI_LEFT, fg, bg);   // long names are cut
     uiTextBox(gfx, F_SMALL, right, 354 - rw, rw, y + 29, UI_LEFT, cur ? C_BLACK : C_DIM, bg);
@@ -1717,8 +1729,8 @@ void wsDrawQr(esp_qrcode_handle_t q) {
 void uiWifiQrHint(const char* l1, const char* l2, uint16_t c) {
   gfx->fillRect(0, 320, LCD_WIDTH, 66, C_BG);
   for (int i = 0; i < ui_nbtn; i++) if (ui_btn[i].id == B_WIFI_MANUAL) ui_btn[i].id = B_NONE;
-  uiTextDots(F_SMALL_M, l1, 20, 370, 336, c);
-  uiTextBox(gfx, F_SMALL, l2, 20, 370, 364, UI_CENTER, C_DIM, C_BG);
+  uiTextDots(F_SMALL_M, l1, 4, 402, 336, c);
+  uiTextBox(gfx, F_SMALL, l2, 4, 402, 364, UI_CENTER, C_DIM, C_BG);
 }
 
 void uiShowWifiQr() {
@@ -1735,9 +1747,9 @@ void uiShowWifiQr() {
 
 // "Can't scan?": join the hotspot by hand (old phone cameras, no camera, a dim room).
 void uiWifiQrManual() {
-  char l1[48], l2[48];
-  snprintf(l1, sizeof(l1), "Join Wi-Fi %s", ws_ap);
-  snprintf(l2, sizeof(l2), "password %s", ws_ap_pw);
+  char l1[96], l2[96];
+  snprintf(l1, sizeof(l1), uiTr("Join Wi-Fi %s"), ws_ap);
+  snprintf(l2, sizeof(l2), uiTr("password %s"), ws_ap_pw);
   uiWifiQrHint(l1, l2, C_INK);
 }
 
@@ -1950,8 +1962,8 @@ void uiFallLine3(const char* s) {
 
 // No answer: the warning under the buttons, counting down to the alert.
 void uiFallCountdown(int secs) {
-  char t[40];
-  snprintf(t, sizeof(t), "Alerting caregiver in %d s", secs);
+  char t[96];
+  snprintf(t, sizeof(t), uiTr("Alerting caregiver in %d s"), secs);
   uiTextCentered(gfx, F_BOLD25, "No answer.", 343, C_RED, C_BG);
   uiTextBox(gfx, F_BOLD25, t, 20, 370, 371, UI_CENTER, C_RED, C_BG);
 }
@@ -1966,7 +1978,8 @@ void uiFallLower(int phase) {
   gfx->fillRect(0, 304, LCD_WIDTH, LCD_HEIGHT - 304, C_BG);
   uiAnimDropBelow(304);
   ui_fall_phase = phase;
-  uiTextDots(F_H1, phase == PH_LISTEN ? "Answer out loud" : "Are you okay?", 20, 370, 204, C_INK);
+  const char* q = phase == PH_LISTEN ? "Answer out loud" : "Are you okay?";
+  uiTextDots(uiFit(F_H1, F_H2, q, 370), q, 20, 370, 204, C_INK);
   ui_nbtn = 2;                                       // keep I'm OK and Call for help, drop Stop & submit
   if (phase == PH_LISTEN) {
     uiTextDots(F_H2, "Listening...", 0, LCD_WIDTH, 339, C_T_BLUE);
@@ -1988,7 +2001,7 @@ void uiFallScreen(int phase) {
   const char* t = "Fall detected";
   const UiGlyph* g = uiGlyph(F_ICON_HUGE, 'W');
   uiTextCentered(gfx, F_ICON_HUGE, "W", 84 - (g->yo + g->h / 2), C_ALERT, C_BG);   // big warning sign, centred
-  uiTextCentered(gfx, F_ALERT, t, 156, C_ALERT, C_BG);
+  uiTextCentered(gfx, uiFit(F_ALERT, F_TITLE, t, 390), t, 156, C_ALERT, C_BG);
   uiButtonF("I'm OK", 30, 226, 170, 76, C_MINT, B_OK, F_BTN_L, 16);
   uiButtonF("Call for help", 210, 226, 170, 76, C_RED, B_HELP, F_BTN_L, 16);
   uiFallLower(phase);
@@ -1996,7 +2009,7 @@ void uiFallScreen(int phase) {
 
 void uiShowProcessing() {
   uiNew(SCR_PROC);
-  uiTextDots(F_HUGE, "Checking...", 0, LCD_WIDTH, 118, C_T_BLUE);
+  uiTextDots(uiFit(F_HUGE, F_ALERT, "Checking...", 390), "Checking...", 0, LCD_WIDTH, 118, C_T_BLUE);
   uiTextCentered(gfx, F_SUB, "Checking your answer.", 194, C_INK, C_BG);
   uiTextCentered(gfx, F_SUB, "Please wait.", 228, C_INK, C_BG);
   uiButtonF("I'm OK", 60, 290, 290, 64, C_MINT, B_OK, F_BTN_L, 16);
@@ -2006,7 +2019,7 @@ void uiShowProcessing() {
 void uiShowOk(const char* l1, const char* l2) {
   uiNew(SCR_OK);
   uiCircleIcon("C", 108, C_MINT, C_BLACK);
-  uiTextCentered(gfx, F_TITLE_XL, "You're OK", 225, C_INK, C_BG);
+  uiTextCentered(gfx, uiFit(F_TITLE_XL, F_ALERT, "You're OK", 390), "You're OK", 225, C_INK, C_BG);
   if (l1) uiTextBox(gfx, F_MED25, l1, 20, 370, 291, UI_CENTER, C_DIM, C_BG);
   if (l2) uiTextBox(gfx, F_MED25, l2, 20, 370, 320, UI_CENTER, C_DIM, C_BG);
   uiBottomButton("Return home", B_HOME, C_NEUTRAL);
@@ -2021,7 +2034,7 @@ void uiHelpStatus(const char* s, uint16_t c) {         // 25 px, or 19 px if a l
 void uiShowHelp() {
   uiNew(SCR_HELP);
   uiCircleIcon("W", 114, C_RED_SOFT, C_RED_DARK);
-  uiTextCentered(gfx, F_TITLE_XL, "Help requested", 226, C_T_RED, C_BG);
+  uiTextCentered(gfx, uiFit(F_TITLE_XL, F_ALERT, "Help requested", 390), "Help requested", 226, C_T_RED, C_BG);
   uiTextDots(F_BODY_L, "Notifying caregiver...", 0, LCD_WIDTH, 290, C_INK);
   uiHelpStatus("Sending now", C_T_AMBER);
   uiBottomButton("Return home", B_HOME, C_NEUTRAL);
@@ -2083,7 +2096,7 @@ void uiNavTick() {
     case B_LANG0: case B_LANG1: case B_LANG2: case B_LANG3:
       ui_lang = id - B_LANG0;
       uiSaveSettings();
-      Out.printf("# ui: language set to %s (screens stay in English for now)\n", LANG_NAMES[ui_lang]);
+      Out.printf("# ui: language set to %s (screens and voice check-in)\n", LANG_NAMES[ui_lang]);
       uiShowLanguage();
       break;
     case B_MINUS: case B_PLUS: {
@@ -2836,7 +2849,8 @@ bool cvPlayBody(WiFiClientSecure& c, int32_t len, int& tap) {
 bool cvPlayPrompt(const char* name, uint32_t waitMs, int& tap) {
   WiFiClientSecure c;
   if (!cvConnect(c, &tap)) return false;
-  c.printf("GET /prompt/%s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", name, VOICE_HOST);
+  // ?lang=: the server speaks only the watch's language (not English then Mandarin), so the question is shorter
+  c.printf("GET /prompt/%s?lang=%s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", name, LANG_CODES[ui_lang], VOICE_HOST);
   int status; int32_t len; char r[16], nx[16];
   bool ok = cvWaitReply(c, waitMs, tap) && cvReadHeaders(c, status, len, r, nx) && status == 200;
   if (!ok && !tap) Out.printf("# voice: /prompt/%s failed (HTTP %d)\n", name, status);
@@ -2849,9 +2863,11 @@ bool cvPlayPrompt(const char* name, uint32_t waitMs, int& tap) {
 // false = connection problem or a tap (closing early tells the server to drop this check-in).
 bool cvUploadMic(WiFiClientSecure& c, int attempt, int& tap) {
   uint32_t total = AUDIO_RATE * CV_RECORD_S;
-  c.printf("POST /checkin?device_id=%s&attempt=%d&score=%.2f&event_id=%s HTTP/1.1\r\nHost: %s\r\n"
+  // lang: speech recognition listens for this language only (no detection step) and the reply is spoken in it
+  c.printf("POST /checkin?device_id=%s&attempt=%d&score=%.2f&event_id=%s&lang=%s HTTP/1.1\r\nHost: %s\r\n"
            "Content-Type: application/octet-stream\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n",
-           STREAM_DEVICE_ID, attempt, pend_score, cv_event_id, VOICE_HOST, (unsigned long)(total * sizeof(int16_t)));
+           STREAM_DEVICE_ID, attempt, pend_score, cv_event_id, LANG_CODES[ui_lang], VOICE_HOST,
+           (unsigned long)(total * sizeof(int16_t)));
   const size_t CHUNK = 128;
   int16_t stereo[CHUNK * 2], mono[CHUNK];
   if (audio_ok) for (int i = 0; i < 12; i++) i2s.readBytes((char*)stereo, sizeof(stereo));   // drop ~0.1 s of old mic data
@@ -3600,9 +3616,9 @@ void loop() {
           escalateHelp("30s check-in timeout (no reply)");
         } else {
           int secs_left = (CHECKIN_MS - elapsed + 999) / 1000;
-          char t[40];
+          char t[96];
           if (ui_screen == SCR_HELP) {                 // an alert that didn't go out is retried
-            snprintf(t, sizeof(t), "Not sent yet. Trying again in %d s", secs_left);
+            snprintf(t, sizeof(t), uiTr("Not sent yet. Trying again in %d s"), secs_left);
             uiHelpStatus(t, C_T_RED);
           } else {
             uiFallCountdown(secs_left);

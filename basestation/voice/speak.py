@@ -18,8 +18,9 @@ from basestation.voice.settings import AUDIO_CACHE_DIR, voice_config
 
 
 def _voice_for(lang: str) -> str:
+    """The edge-tts voice for a language code (en, zh, ms, ta); English if there is none for it."""
     cfg = voice_config()
-    return cfg["tts_voice_zh"] if lang == "zh" else cfg["tts_voice_en"]
+    return cfg.get(f"tts_voice_{lang}") or cfg["tts_voice_en"]
 
 
 def _cache_path(text: str, voice: str):
@@ -116,8 +117,8 @@ def say_line(name: str) -> dict:
 def prepare_all_lines() -> None:
     """Pre-make audio for every scripted line, so check-ins don't wait for the internet."""
     for line in voice_config()["lines"].values():
-        prepare(line["en"], "en")
-        prepare(line["zh"], "zh")
+        for lang, text in line.items():
+            prepare(text, lang)
 
 
 if __name__ == "__main__":

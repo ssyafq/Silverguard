@@ -29,3 +29,6 @@ firmware/espwatch_prototype/wifi_config.h
 
 # Cloud streaming: real device key (copy stream_config.example.h)
 **/stream_config.h
+
+# Noto Sans SC / Tamil (17 MB, OFL): make_fonts.py downloads them; only the generated ui_fonts.h is committed
+firmware/latest-ui/fonts/Noto*.ttf
