@@ -527,6 +527,13 @@
   @media (prefers-reduced-motion:reduce){
     .tabwrap.ready,.tabwrap.ready .tabin,.tabwrap.ready .tabs{transition:none!important}
   }
+
+  /* "Right now" line at the top of Her watch, using the timeline's colour squares */
+  .nowsw{width:22px;height:22px;border-radius:6px;margin:2px 8px 0 1px;flex:none}
+  .nowsw.tc-r{box-shadow:inset 0 0 0 2px var(--t-rest)}
+  .nowsw.stop{background:var(--alert-bg);box-shadow:inset 0 0 0 2px var(--t-alert)}
+  .nowsw.unk{background:repeating-linear-gradient(135deg,#D8D3C9 0 2px,#fff 2px 6px);box-shadow:inset 0 0 0 1.5px #B9B3A8}
+  .stat.now b.red{color:var(--alert)}
 </style>
 </head>
 <body>
@@ -870,9 +877,17 @@ function refreshNow(){
 }
 setInterval(()=>{ updAgo++; const u=document.getElementById('upd'); if(u) u.textContent=agoText(updAgo); },1000);
 
+function nowHTML(){
+  // what she is doing right now, in the timeline's colours
+  const n = state==='gone'   ? {sw:'unk',  t:'Right now: not known', s:'Last seen resting at 2:10 pm', red:false}
+          : state==='fine'   ? {sw:'tc-r', t:'Right now: resting / sitting', s:'Since 1:50 pm, after a walk this morning', red:false}
+          :                    {sw:'stop', t:'Right now: not moving', s:'Since 2:31 pm, just after the fall', red:true};
+  return `<div class="stat now"><span class="nowsw ${n.sw}" aria-hidden="true"></span><div>
+      <b class="${n.red?'red':''}">${n.t}</b><span>${n.s}</span></div></div>`;
+}
 function watchHTML(){
   const gone = state==='gone';
-  return `
+  return nowHTML() + `
     <div class="stat"><div class="ico ${gone?'warn':''}">${gone?ICON.wristOff:ICON.wrist}</div><div>
       <b>${gone?'Not sending since 2:10 pm':'On her wrist and sending'}</b>
       <span>${gone?'Check it is on and charged':'Last message 30 s ago'}</span></div></div>
