@@ -1076,6 +1076,7 @@ function route(){
   PAGES.forEach(n=>{ document.getElementById('p-'+n).hidden = n!==p; });
   const tw=document.getElementById('tabwrap');
   tw.classList.toggle('open', p!=='everyone'); tw.classList.remove('tucked'); lastY=0;
+  document.getElementById('fresh').style.display = p==='everyone' ? 'none' : '';  // "Updated … ago" is about one person, so not on Everyone
   if(!tw.classList.contains('ready')) requestAnimationFrame(()=>requestAnimationFrame(()=>tw.classList.add('ready')));  // no slide on first load
   document.querySelectorAll('.tabs a').forEach(a=>{ if(a.dataset.p===p) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
   document.getElementById('sub').innerHTML=subHTML(p);
