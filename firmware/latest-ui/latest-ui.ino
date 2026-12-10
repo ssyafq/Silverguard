@@ -1527,7 +1527,7 @@ void wifiBootConnect() {
   } else Out.println(" not yet (keeps trying; fall detection runs anyway)");
 }
 
-struct WsNet { char ssid[33]; int rssi; bool open; };
+struct WsNet { char ssid[33]; int rssi; bool open; uint8_t ch; };   // ch: Wi-Fi channel (1-14 = 2.4 GHz, 36+ = 5 GHz)
 WsNet    ws_net[5];
 int      ws_n = 0;
 bool     ws_scanning = false;
@@ -1667,6 +1667,7 @@ void uiShowWifi() {
 void uiWifiScanList() {
   gfx->fillRect(0, 104, LCD_WIDTH, 266, C_BG);
   ui_nbtn = 1;                                       // keep Back, add the rows
+  uiAnimDropAt(236);                                 // stop "Searching..." animating: it would draw over the list
   if (ws_scanning) { uiTextDots(F_BODY, "Searching...", 0, LCD_WIDTH, 236, C_DIM); return; }
   if (ws_n == 0) {
     uiTextCentered(gfx, F_BODY, "No networks found", 200, C_INK, C_BG);
@@ -1680,11 +1681,13 @@ void uiWifiScanList() {
     uint16_t bg = cur ? C_MINT : C_NEUTRAL, fg = cur ? C_BLACK : C_INK;
     uiShape(gfx, 40, y, 330, 44, 12, bg, C_BG);
     const char* q = ws_net[i].rssi >= -60 ? "Strong" : ws_net[i].rssi >= -72 ? "Good" : "Weak";
-    char right[64];
-    if (cur) strlcpy(right, uiTr("Connected"), sizeof(right));
-    else if (saved) strlcpy(right, uiTr("Saved"), sizeof(right));
-    else if (ws_net[i].open) snprintf(right, sizeof(right), uiTr("Open, %s"), uiTr(q));
-    else strlcpy(right, uiTr(q), sizeof(right));
+    char state[64], right[80];
+    if (cur) strlcpy(state, uiTr("Connected"), sizeof(state));
+    else if (saved) strlcpy(state, uiTr("Saved"), sizeof(state));
+    else if (ws_net[i].open) snprintf(state, sizeof(state), uiTr("Open, %s"), uiTr(q));
+    else strlcpy(state, uiTr(q), sizeof(state));
+    // the band before the strength: "(2.4)  Strong" (this watch's radio only hears 2.4 GHz networks)
+    snprintf(right, sizeof(right), "(%s)  %s", ws_net[i].ch > 14 ? "5" : "2.4", state);
     int rw = uiTextWidth(F_SMALL, right);
     uiTextBox(gfx, F_BTN, ws_net[i].ssid, 56, 288 - rw, y + 30, UI_LEFT, fg, bg);   // long names are cut
     uiTextBox(gfx, F_SMALL, right, 354 - rw, rw, y + 29, UI_LEFT, cur ? C_BLACK : C_DIM, bg);
@@ -1861,7 +1864,7 @@ void wifiSetupTick() {
       if (s.length() == 0 || s.length() > 32) continue;
       int rssi = WiFi.RSSI(k), at = -1;
       for (int j = 0; j < ws_n; j++) if (s == ws_net[j].ssid) at = j;
-      if (at >= 0) { if (rssi > ws_net[at].rssi) ws_net[at].rssi = rssi; continue; }
+      if (at >= 0) { if (rssi > ws_net[at].rssi) { ws_net[at].rssi = rssi; ws_net[at].ch = WiFi.channel(k); } continue; }
       if (ws_n < 5) at = ws_n++;
       else {                                         // replace the weakest if this one is stronger
         int w = 0;
@@ -1872,6 +1875,7 @@ void wifiSetupTick() {
       strlcpy(ws_net[at].ssid, s.c_str(), sizeof(ws_net[at].ssid));
       ws_net[at].rssi = rssi;
       ws_net[at].open = WiFi.encryptionType(k) == WIFI_AUTH_OPEN;
+      ws_net[at].ch = WiFi.channel(k);
     }
     WiFi.scanDelete();
     for (int a = 0; a < ws_n; a++)                   // strongest first

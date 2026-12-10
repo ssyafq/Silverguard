@@ -464,8 +464,19 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
   - **Timeline:** one bar, with an Expand button that shows every hour. Up and moving is pastel orange with a pink edge, resting is green stripes and asleep is purple with a light-blue edge. Alerts are red, and the hour marks sit at the real times (they used to be evenly spaced).
   - **Weekly chart:** the same colours as the timeline. The alert list shows the 2 latest alerts plus a "More alerts" drop-down.
 
+### 2026-12-10: Choose Wi-Fi: "Searching..." no longer covers the list; each network shows its band (flashed)
+- `firmware/latest-ui/latest-ui.ino`:
+  - **Bug:** "Searching..." kept animating after the list appeared, and drew over the network names. `uiWifiScanList` now stops that animation (`uiAnimDropAt(236)`) before drawing.
+  - **Band:** each row now shows the band before the strength, e.g. "HomeNet (2.4) Strong". It comes from the network's channel (1–14 = 2.4 GHz, 36+ = 5 GHz; `WsNet.ch`).
+  - The ESP32-S3 radio is 2.4 GHz only, so in practice every listed network is (2.4). A 5 GHz-only network never appears in the list.
+
 ### 2026-12-10: Language setting works: screens and the voice check-in follow it (flashed; server deployed)
 - **Flashed** to the watch (COM8, hash verified, 2,893,811 bytes = 91% of flash). The boot self-tests all PASS. The log showed `# ui: language set to Malay` while the watch was being tried.
+- Canvas (Claude artifact, version 1796836904-3c2e): three new rows of sample artboards, one each for 中文, Bahasa Melayu and தமிழ்.
+  - Each row has Home, Quick Help, Fall detected (asking) and Help requested.
+  - The words come from `ui_strings.py`. Font sizes follow the watch's own fallbacks, computed from its font widths (e.g. the Malay and Tamil "Call for help" drop to 25 px). Tamil is shown in Noto Sans Tamil at width 80, as on the watch.
+  - Links stay within each language's row.
+  - A note says the translations need a native speaker's check.
 - Canvas (Claude artifact, version 1796835834-1c52): the Language artboard lists English / 中文 / Bahasa Melayu / தமிழ், as the watch does. The user's newer canvas edits were left as they were.
 - **Deployed** the voice server as revision `silverguard-voice-00016-vg4` (CPU, memory, env vars and access unchanged). The Malay and Tamil clips were made beforehand and shipped in the image.
   - `/health` ok.
