@@ -19,14 +19,13 @@ Alerts go to a teammate's phone. Nothing is ever sent to emergency services.
 
 import argparse
 import time
-from datetime import datetime
 
 from basestation.alerts import telegram
 from basestation.sync.uploader import Cloud, new_id, now_iso
 from basestation.voice import speak
 from basestation.voice.checkin import check_in
 from basestation.voice.esp32_audio import CheckInCancelled
-from basestation.voice.settings import dashboard_config, voice_config
+from basestation.voice.settings import dashboard_config, local_now, voice_config
 
 TITLES = {"fall": "Possible fall", "inactivity": "Long inactivity"}
 
@@ -121,7 +120,7 @@ def _run_check_in(reason, typed, cloud, event_id, title, report, user_said_ok) -
 
 def alert(cloud: Cloud, event_id: str, title: str, why: str, heard: str, report=_no_report) -> str:
     dash = dashboard_config()
-    text = (f"⚠️ SilverGuard: {title.lower()} at {datetime.now():%H:%M}, {why}."
+    text = (f"⚠️ SilverGuard: {title.lower()} at {local_now():%H:%M}, {why}."
             + (f" They said: “{heard}”." if heard else "")
             + f"\nPlease check on {dash['elder_name']}."
             + (f"\nDashboard: {dash['url']}" if dash.get("url") else ""))

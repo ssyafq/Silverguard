@@ -32,6 +32,13 @@ voice:
   record_seconds: 7
   stt_model: small            # tiny / base / small / medium — bigger = more accurate but slower
   stt_initial_prompt: "我没事, I'm okay. 救命, help me."   # hints that replies mix English + simplified Chinese
+  # When the watch says which language it is set to (?lang=), Whisper listens for that language only
+  # (no language detection, so it is quicker and less likely to mishear) with that language's hint:
+  stt_initial_prompts:
+    en: "I'm okay. Help me."
+    zh: "我没事。救命。"
+    ms: "Saya okey. Tolong saya."
+    ta: "நான் நலமாக இருக்கிறேன். உதவி."
   silence_rms: 0.005          # below this loudness the recording counts as silence (tune per mic)
 
   # Brain (LLM) — only sorts the reply into ok / help / none; never decides the alert
@@ -42,12 +49,28 @@ voice:
   # Mouth (TTS) — edge-tts online voices, Windows offline voice as backup
   tts_voice_en: en-SG-LunaNeural
   tts_voice_zh: zh-CN-XiaoxiaoNeural
+  tts_voice_ms: ms-MY-YasminNeural
+  tts_voice_ta: ta-SG-VenbaNeural
 
-  # What the speaker says (scripted, not LLM-generated)
+  # What the speaker says (scripted, not LLM-generated). A watch set to a language hears only that one;
+  # without a language (older watches, the laptop) it hears English, then Mandarin.
+  # ms and ta were written by Claude (an AI): have a native speaker check them.
   lines:
-    question:   { en: "Are you okay? Say yes if you are fine.", zh: "你还好吗？没事的话请说没事。" }
-    ok:         { en: "Okay. Glad you are fine.",               zh: "好的，你没事就好。" }
-    alert:      { en: "I am contacting your caregiver now.",    zh: "我现在联络你的照顾者。" }
+    question:
+      en: "Are you okay? Say yes if you are fine."
+      zh: "你还好吗？没事的话请说没事。"
+      ms: "Anda okey? Sebut ya jika anda sihat."
+      ta: "நீங்கள் நலமா? நலமாக இருந்தால் ஆம் என்று சொல்லுங்கள்."
+    ok:
+      en: "Okay. Glad you are fine."
+      zh: "好的，你没事就好。"
+      ms: "Baik. Syukurlah anda sihat."
+      ta: "சரி. நீங்கள் நலமாக இருப்பதில் மகிழ்ச்சி."
+    alert:
+      en: "I am contacting your caregiver now."
+      zh: "我现在联络你的照顾者。"
+      ms: "Saya sedang menghubungi penjaga anda sekarang."
+      ta: "நான் இப்போது உங்கள் பராமரிப்பாளரைத் தொடர்பு கொள்கிறேன்."
 
 dashboard:
   elder_name: "Mdm Lim"         # placeholder — never put a real person's name in the repo

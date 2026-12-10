@@ -3,6 +3,7 @@
 Endpoints:
   GET  /health         -> {"status": "ok"}
   GET  /prompt/<name>  -> 16 kHz 16-bit mono PCM for 'question', 'ok', or 'alert' (EN + ZH)
+                          ?lang=en|zh|ms|ta: only that language (the watch's setting), so it is shorter
   POST /checkin        -> accepts 16 kHz 16-bit mono PCM body from the ESP32 INMP441 mic,
                           runs Whisper STT -> Claude (or keyword backup) -> fixed rules ->
                           Supabase + Telegram alert if needed, and returns 16 kHz 16-bit mono
@@ -49,7 +50,7 @@ from basestation.alerts import telegram  # noqa: E402
 from basestation.sync.firestore_events import FallLog, valid_event_id  # noqa: E402
 from basestation.sync.uploader import Cloud, new_id, now_iso  # noqa: E402
 from basestation.voice import listen, speak, understand  # noqa: E402
-from basestation.voice.settings import dashboard_config, voice_config  # noqa: E402
+from basestation.voice.settings import dashboard_config, local_now, voice_config  # noqa: E402
 
 AUDIO_RATE = 16_000
 _pcm_cache: dict[str, bytes] = {}
@@ -94,14 +95,25 @@ def _resample_to_16k_mono_pcm16(data: np.ndarray, samplerate: int) -> bytes:
     return (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
 
 
-def get_prompt_pcm(name: str) -> bytes:
-    """Return 16 kHz 16-bit mono PCM bytes for a scripted line (EN + 0.3s pause + ZH)."""
-    if name in _pcm_cache:
-        return _pcm_cache[name]
+LANGS = ("en", "zh", "ms", "ta")   # the watch's language setting: English, Mandarin, Malay, Tamil
+
+
+def request_lang(qs: dict) -> str:
+    """The language the watch asked for (?lang=), or "" for none / unknown (then English + Mandarin, as before)."""
+    lang = qs.get("lang", [""])[0].strip().lower()
+    return lang if lang in LANGS else ""
+
+
+def get_prompt_pcm(name: str, lang: str = "") -> bytes:
+    """Return 16 kHz 16-bit mono PCM bytes for a scripted line: in one language if lang is given,
+    otherwise EN + 0.3s pause + ZH."""
+    key = f"{name}:{lang}"
+    if key in _pcm_cache:
+        return _pcm_cache[key]
 
     with _prompt_lock:
-        if name in _pcm_cache:
-            return _pcm_cache[name]
+        if key in _pcm_cache:
+            return _pcm_cache[key]
 
         lines = voice_config()["lines"]
         if name not in lines:
@@ -109,7 +121,8 @@ def get_prompt_pcm(name: str) -> bytes:
 
         parts = []
         pause = np.zeros(int(AUDIO_RATE * 0.3), dtype="<i2").tobytes()
-        for lang in ("en", "zh"):
+        langs = (lang,) if lang in lines[name] else ("en", "zh")
+        for lang in langs:
             text = lines[name][lang]
             speak.prepare(text, lang)
             voice = speak._voice_for(lang)
@@ -120,7 +133,7 @@ def get_prompt_pcm(name: str) -> bytes:
                 parts.append(pause)
 
         pcm = b"".join(parts)
-        _pcm_cache[name] = pcm
+        _pcm_cache[key] = pcm
         return pcm
 
 
@@ -133,7 +146,7 @@ def _fall_event_id(qs: dict) -> str:
 def send_caregiver_alert(why: str, heard: str, event_id: str, fall_event_id: str = "") -> bool:
     dash = dashboard_config()
     text = (
-        f"⚠️ SilverGuard: possible fall at {datetime.now():%H:%M}, {why}."
+        f"⚠️ SilverGuard: possible fall at {local_now():%H:%M}, {why}."
         + (f" They said: “{heard}”." if heard else "")
         + f"\nPlease check on {dash['elder_name']}."
         + (f"\nDashboard: {dash['url']}" if dash.get("url") else "")
@@ -175,7 +188,7 @@ class WatchHandler(BaseHTTPRequestHandler):
 
         if parsed.path.startswith("/prompt/"):
             name = parsed.path.split("/prompt/", 1)[1].strip("/")
-            pcm = get_prompt_pcm(name)
+            pcm = get_prompt_pcm(name, request_lang(parse_qs(parsed.query)))
             if not pcm:
                 self._send_bytes(404, b"unknown prompt", "text/plain")
                 return
@@ -222,6 +235,7 @@ class WatchHandler(BaseHTTPRequestHandler):
         attempt = int(qs.get("attempt", ["1"])[0])
         score = float(qs.get("score", ["0.0"])[0])
         fall_event_id = _fall_event_id(qs)
+        want_lang = request_lang(qs)            # the watch's language: listen for it only, and answer in it
 
         content_len = int(self.headers.get("Content-Length", "0"))
         try:
@@ -245,11 +259,14 @@ class WatchHandler(BaseHTTPRequestHandler):
         if listen.is_silent(audio):
             transcript, lang = "", ""
         else:
+            cfg = voice_config()
+            hint = cfg.get("stt_initial_prompts", {}).get(want_lang) or cfg["stt_initial_prompt"]
             with _stt_lock:
                 segments, info = listen.load_model().transcribe(
                     audio,
+                    language=want_lang or None,             # None: Whisper works out the language itself
                     vad_filter=True,
-                    initial_prompt=voice_config()["stt_initial_prompt"],
+                    initial_prompt=hint,
                     condition_on_previous_text=False,
                     beam_size=1,
                     repetition_penalty=1.2,
@@ -258,7 +275,8 @@ class WatchHandler(BaseHTTPRequestHandler):
                 transcript = "".join(seg.text for seg in segments).strip()
                 lang = info.language
             # Guard against Whisper repeating its initial_prompt in a loop on noisy audio
-            if transcript.count("救命, help me") >= 3 or transcript.count("I'm okay") >= 3:
+            if (transcript.count("救命, help me") >= 3 or transcript.count("I'm okay") >= 3
+                    or (want_lang and len(hint) > 4 and transcript.count(hint[:12]) >= 3)):
                 transcript = ""
 
         result = understand.classify(transcript, reason="fall")
@@ -307,10 +325,10 @@ class WatchHandler(BaseHTTPRequestHandler):
             if send_caregiver_alert(why, transcript, event_id, fall_event_id):
                 _mark_alerted(device_id)                       # a button /alert right after is a repeat
 
-        response_pcm = get_prompt_pcm(prompt_name)
+        response_pcm = get_prompt_pcm(prompt_name, want_lang)
         print(
-            f"  [checkin] device={device_id} attempt={attempt} rms={rms:.4f} peak={peak:.3f} "
-            f"heard={transcript!r} ({lang}) -> reply={reply} next={next_action} "
+            f"  [checkin] device={device_id} attempt={attempt} lang={want_lang or 'auto'} rms={rms:.4f} "
+            f"peak={peak:.3f} heard={transcript!r} ({lang}) -> reply={reply} next={next_action} "
             f"({time.perf_counter() - t0:.1f}s)"
         )
         self._send_bytes(
@@ -327,8 +345,9 @@ def _warmup() -> None:
         print("Warming up: pre-generating 16 kHz PCM prompts (question, ok, alert)...")
         speak.prepare_all_lines()
         for name in ("question", "ok", "alert"):
-            pcm = get_prompt_pcm(name)
-            print(f"  prompt/{name}: {len(pcm)} bytes ({len(pcm) / (AUDIO_RATE * 2):.1f} s)")
+            for lang in ("",) + LANGS:                # "" = English + Mandarin (no ?lang=)
+                pcm = get_prompt_pcm(name, lang)
+                print(f"  prompt/{name}?lang={lang or '-'}: {len(pcm)} bytes ({len(pcm) / (AUDIO_RATE * 2):.1f} s)")
         print("Warming up: loading Whisper STT model...")
         with _stt_lock:
             listen.load_model()

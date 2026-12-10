@@ -6,7 +6,7 @@ The running record of **what exists in the project, block by block**, and **ever
 - `context.md` = design and decisions (the *why*).
 - `progress.md` = what has actually been built, file by file, and when it changed (the *what*).
 
-Last full review: **2026-11-17** (last change: 2026-12-08)
+Last full review: **2026-11-17** (last change: 2026-12-10)
 
 ---
 
@@ -454,6 +454,256 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 **Not checked on the watch yet:** touch x direction, the link buffer size at boot, `dropped` = 0 while screens change and cues play, cue volume.
 
 ## Part C. Change log (newest first)
+
+### 2026-12-10: Caregiver dashboard mockup v2 (`dingleprototype2.html`)
+- `basestation/dashboard/mockup/dingleprototype2.html`: **new**, built from `dingleprototpe1.html` (left unchanged) and edited as a Claude artifact (version 1796904976-93a9). It is still a static mockup with sample data. The Streamlit dashboard (`app.py`) is unchanged.
+  - **Pages:** Everyone (all the people the caregiver looks after, whoever needs help first, with search by patient ID or name), then Mdm Lim (Home), History and Settings. The tab bar is at the top on desktop and at the bottom on phones. Each page has its own link (`#everyone`, `#home`, `#history`, `#care`).
+  - **Patient IDs:** a made-up ID such as `SG-P0142`, not the NRIC (because of the PDPC's NRIC guidelines). It is shown in the header with a Copy button, in the Everyone list and in Settings.
+  - **Emergency info:** during an alert, the alert card shows the address, how to get in, the nearest help and the blood-thinner warning. It also has Call 995 and Copy-for-paramedics buttons. Settings has the full patient details.
+  - **Look:** mint theme `#D4F4DC`, with a dark-green pill for the current tab. Open sections with dark rules instead of boxes, and bigger headings. The page uses the full width, with 15% side margins on wide screens.
+  - **Timeline:** one bar, with an Expand button that shows every hour. Up and moving is pastel orange with a pink edge, resting is green stripes and asleep is purple with a light-blue edge. Alerts are red, and the hour marks sit at the real times (they used to be evenly spaced).
+  - **Weekly chart:** the same colours as the timeline. The alert list shows the 2 latest alerts plus a "More alerts" drop-down.
+
+### 2026-12-10: Language setting works: screens and the voice check-in follow it (flashed; server deployed)
+- **Flashed** to the watch (COM8, hash verified, 2,893,811 bytes = 91% of flash). The boot self-tests all PASS. The log showed `# ui: language set to Malay` while the watch was being tried.
+- Canvas (Claude artifact, version 1796835834-1c52): the Language artboard lists English / 中文 / Bahasa Melayu / தமிழ், as the watch does. The user's newer canvas edits were left as they were.
+- **Deployed** the voice server as revision `silverguard-voice-00016-vg4` (CPU, memory, env vars and access unchanged). The Malay and Tamil clips were made beforehand and shipped in the image.
+  - `/health` ok.
+  - `/prompt/question?lang=en|ms|ta` returns one language, about 4.8–5.1 s.
+  - Without `lang` it returns English + Mandarin, about 9 s, so each question is about 4 s shorter.
+- **Watch (`firmware/latest-ui/`):**
+  - `ui_strings.py` (new): every word on the screens in English, Mandarin Chinese, Malay and Tamil (120 strings).
+    - The Chinese, Malay and Tamil were written by Claude (an AI). A native speaker should check them, especially the fall screens.
+    - In Tamil, "caregiver" is the shorter காப்பாளர், so the words fit the screen.
+  - `make_fonts.py`: now also writes `ui_lang.h` (the word table, `uiTr`).
+    - Each font gets only the Chinese characters and Tamil letters its words use.
+    - Tamil is shaped with HarfBuzz (uharfbuzz + freetype-py). Each written unit (a consonant with its vowel sign) is one glyph, with a private code (U+E000+, 94 units).
+    - Tamil is drawn a little narrower (Noto's width axis at 80).
+    - The tool warns about any translation too wide for its space. None are left.
+    - Glyph data is now 611 KB (was 242 KB).
+  - Noto Sans SC and Noto Sans Tamil (OFL) are downloaded into `fonts/` on the first run. They are git-ignored (17 MB).
+  - `ui_text.h`:
+    - Text is UTF-8.
+    - `UiFont` has a sorted table of extra glyphs (binary search).
+    - Every string drawn goes through `uiTr`, so English call sites stay as they are.
+    - A line with tall Tamil letters gets a taller box, so nothing is cut off.
+  - `latest-ui.ino`:
+    - `#include "ui_lang.h"`.
+    - `uiFit` drops to a smaller font when a translation is too long (big buttons, the status pill, Fall detected, Checking..., You're OK, Help requested, Send help alert).
+    - The date is in the chosen language (Chinese: 12月3日 周日).
+    - Formatted lines (countdowns, battery charging, Wi-Fi list, hotspot hint) use translated formats.
+    - Bigger buffers for 3-byte letters.
+    - The Language list shows each language in its own script (English, 中文, Bahasa Melayu, தமிழ்).
+    - `/prompt/<name>?lang=` and `/checkin?...&lang=` send the setting.
+- **Voice server:**
+  - `wifi_server.py`: `?lang=en|zh|ms|ta`.
+    - The question and the reply are spoken in that language only. Before, English then Mandarin.
+    - Whisper is told the language (`language=`, so no detection step) and uses that language's hint (`stt_initial_prompts`).
+    - With no `lang` (older watches), it behaves as before.
+    - The warm-up makes every prompt in every language.
+  - `basestation/config.yaml`: Malay and Tamil lines (Claude-written, need checking). Voices `ms-MY-YasminNeural` and `ta-SG-VenbaNeural`.
+  - `speak.py`: a voice per language code.
+  - `understand.py`: the prompt knows the question may be in Malay or Tamil, with examples.
+  - `keywords.py`: Malay and Tamil backup words.
+- `tests/test_languages.py` (new):
+  - Malay and Tamil keywords.
+  - Every line exists in every language.
+  - `?lang=` parsing.
+  - A prompt in one language is spoken in that language only.
+- Full suite: 185 passed.
+
+### 2026-12-10: Easier for older users: a way back on every page, nothing tiny, plain words (flashed; canvas matches)
+- Flashed to the watch on COM8 (upload hash verified).
+- Canvas (Claude artifact, version 1796833464-87de): the same changes were applied to the artboards (layout, sizes and wording), so the canvas and the watch match again. 19 artboards were updated. WifiPortal and the Piece artboards are unchanged.
+- `firmware/latest-ui/latest-ui.ino` (+ `make_fonts.py` → `ui_fonts.h`: `F_HUGE` also has the letters of "Checking"):
+  - **A visible way back on every page.**
+    - Settings has its Return home button again, with its six rows a little tighter (47 px).
+    - The page dots are bigger (18 px, was 14), and each has its own tap area.
+    - The home swipe hint is now "< Quick Help" and "Settings >" on either side of the dots, so each direction is labelled.
+  - **No text under 23 px where it must be read.**
+    - All button labels are Bold 25 (were 22).
+    - Home: the pill text and the battery percentage are 23 px.
+    - Fall-screen instructions are 25 px white (were 20 px grey).
+    - Language, Wi-Fi, Contacts and About: labels 25 px, values 27 px.
+    - The Brightness / Sound notes are 25 px. The listening timer is 27 px.
+  - **Plain words:**
+
+    | Before | Now |
+    |---|---|
+    | Processing... / Understanding your response | Checking... / Checking your answer. Please wait. |
+    | Stop & submit | I'm done talking |
+    | Display | Brightness |
+    | Sound & vibration | Sound |
+    | About device | About this watch |
+    | Software / Device / Calibrated | Version / Watch name / Movement sensor set up |
+    | Network | Wi-Fi name |
+    | "Connected, 192.168..." | Connected |
+    | Forget this network | Remove this Wi-Fi |
+    | Your caregiver (Telegram) | Your caregiver |
+    | Waiting for Wi-Fi time | Time not set yet |
+    | Delivery pending | Sending now |
+    | Not sent - retrying | Not sent yet. Trying again |
+    | Not sent - check Wi-Fi and try again | Not sent. Check the Wi-Fi. |
+    | Sent to the base station | Sent to your caregiver |
+
+    "The screen stays on" (no longer true) is now "Screen turns off after 30 s".
+  - The Wi-Fi setup screens (network list, QR code) are unchanged: a caregiver uses them, with a phone.
+
+### 2026-12-10: Bigger clock; Send help alert edge fixed
+- `firmware/latest-ui/make_fonts.py` → `ui_fonts.h`: `F_CLOCK` grows from 96 to 135 px (user's canvas edit).
+- `firmware/latest-ui/latest-ui.ino`:
+  - **Clock:** baseline 218 (222 without Wi-Fi), in a wider box. The date is redrawn straight after the clock, because the big clock's box reaches into the date line.
+  - **Battery:** the icon and percentage moved 12 px left, as on the canvas.
+- `firmware/latest-ui/ui_text.h`: new `uiShapeEdged`, a rounded box with its edge drawn in one pass.
+  - Quick Help's button now uses it with the exact 3 px white edge.
+  - Before, it was two shapes on top of each other, and the inner one's square corners left white specks outside the rounded corners.
+- **Design canvas:** the "Home: no Wi-Fi" artboard got the same bigger clock and moved battery.
+
+### 2026-12-09: Battery: screen sleeps when idle, slower Wi-Fi search; latest canvas edits
+- `firmware/latest-ui/latest-ui.ino`, battery recommendations 1 and 3:
+  - **Screen sleep (`screenTick`, `screenWake`):**
+    - Left alone, the screen dims to a quarter brightness after 15 s, then switches off after 30 s (`displayOff`: panel asleep).
+    - A touch or the side (BOOT) button wakes it. The touch that wakes an off screen does nothing else. Holding BOOT for 3 s still calibrates.
+    - A fall alert wakes it and keeps it on. Wi-Fi setup (scan list, QR code) keeps it on.
+    - Nothing is drawn while it is off. On waking, the home screen is redrawn with the current time.
+  - **Wi-Fi search backoff:** when not connected, the watch looks for a saved network after 30 s, then twice as long each time it finds none, up to every 2 min (`ws_retry_ms`). It goes back to 30 s once connected.
+- **Canvas edits ported:**
+  - **Home:** two layouts. Without Wi-Fi, the clock is lower, the pill higher, and "PLEASE CONNECT TO WI-FI" is in bright red `#FF3232`. A change of Wi-Fi redraws the screen in the other layout.
+  - **Quick Help:** the title and subtitle are lower (baselines 134 / 184). The Send help alert button has a white edge (4 px on the watch, 3 px on the canvas, because the screen needs even sizes).
+  - **Display / Sound:** the Brightness / Volume labels are 25 px.
+  - **Emergency contacts:** rows spaced 75 px apart, with values 33 px under their labels.
+
+### 2026-12-09: Canvas matches the watch; Quick Help title and subtitle spaced out
+- **Design canvas** (published, built on the user's latest version):
+  - **Home:** a Wi-Fi icon replaces the dot, and the label is bigger.
+  - **New "Home: no Wi-Fi" artboard:** red icon, "No Wi-Fi", and a blinking red "PLEASE CONNECT TO WI-FI".
+  - **Settings:** the roomy rows, without Return home.
+- `firmware/latest-ui/latest-ui.ino`, following the user's canvas edits:
+  - The Quick Help title moved up (baseline 105), so it no longer crowds "Get help anytime".
+  - The home "Swipe for Quick Help or Settings" hint moved down, just above the page dots (baseline 446).
+
+### 2026-12-09: Quick Help follows the canvas; Settings spread out
+- `firmware/latest-ui/latest-ui.ino`:
+  - **Quick Help:** set exactly as on the canvas. The subtitle is higher (baseline 157), and the Send help alert button is 264×128 at (72, 214).
+  - **Settings:** six roomy rows, 56 px tall from y 100 to 436, with Bold 25 text and the chevron at the right.
+    - The Return home button is gone from this page, to give the rows its space.
+    - Home is still one tap on the middle page dot, a swipe, or leaving the watch alone (30 s back to the clock, unchanged).
+
+### 2026-12-09: Wi-Fi icon, blinking no-Wi-Fi warning, moving dots, no freeze while reaching the server (flashed, boots cleanly)
+- `firmware/latest-ui/latest-ui.ino`:
+  - **Home: Wi-Fi icon.** A drawn Wi-Fi fan icon (`uiWifiIcon`, smooth edges) replaces the dot, and the label is bigger (23 px). The colour follows the signal (`wifiLevel`, checked every 2 s):
+    - green: signal good;
+    - yellow: weak, below -70 dBm (`WIFI_WEAK_RSSI`);
+    - red: no Wi-Fi.
+  - **No-Wi-Fi warning.** "PLEASE CONNECT TO WI-FI" blinks in red under the "Fall detection active" pill (`uiHomeNoWifiTick`).
+  - **Battery bar.** It already filled to the AXP2101 fuel-gauge percentage (register 0xA4), so this is unchanged.
+  - **Moving dots.** Any text ending in "..." (Processing, Listening, Connecting, Notifying caregiver, Sending alert, Searching, page opening) now shows 1, 2, 3 dots in turn, with the words held still (`uiTextDots`, `uiAnimTick`). Once the alert is sent or fails, the dots stop.
+  - **No freeze while reaching the server.**
+    - The voice server's HTTPS connect (DNS, TCP, TLS handshake) used to run on the main loop. The screen froze and taps were ignored for seconds at a time.
+    - It now runs on a helper task (`cvConnWorker`, static 12 KB stack, so it takes nothing from the heap the TLS handshake needs). The loop keeps the dots moving and watches I'm OK / Call for help meanwhile.
+    - Limits: 10 s for the connect, 12 s for the handshake.
+    - The retry pause and the wait for the cloud stream to pause also keep the screen alive.
+    - A tap during the connect is acted on once that connect ends: the connect itself can't be cut short.
+
+### 2026-12-09: Bigger, bolder text for older users (second round of canvas edits, flashed)
+- `firmware/latest-ui/make_fonts.py` → `ui_fonts.h`:
+  - **New fonts:** Bold 30/35/50/25/22, Medium 30/27/25, and a 76 px warning sign. `F_HUGE` also covers "Processing...".
+  - **Removed:** the unused `F_ICON_MID` and `F_ICON_ALERT`.
+  - **Weight:** the canvas uses weight 900. The watch uses Roboto Bold, because Roboto Black is not in `fonts/`.
+- `firmware/latest-ui/latest-ui.ino`:
+  - **Fall screens:**
+    - A large warning sign (76 px) centred at the top, with "Fall detected" centred under it in bright red `#FF3232` (`C_ALERT`).
+    - The heading is "Are you okay?", or "Answer out loud" while listening.
+    - Buttons use Bold 30.
+    - The countdown is red bold 25 under the buttons: "No answer. / Alerting caregiver in N s" (`uiFallCountdown`).
+    - Status lines ("Connecting...", "Sorry, I didn't catch that") go under the buttons. "Sorry, please say it again" replaces the heading while listening. "Asking you now" is gone.
+  - **Quick Help:** subtitle at 30 px. The Send help alert button is bigger (318×136, rounder corners, Bold 35).
+  - **Processing:** "Processing..." at 60 px. "Understanding your response" is white at 30 px, and the buttons use Bold 30.
+  - **Help requested, You're OK:**
+    - The titles are 50 px bold. "Notifying caregiver..." is 27 px, and the status lines are 25 px, or 19 px if a line would not fit.
+    - Everything moved up.
+  - **Wi-Fi Connected:** title 40 px, network name 27 px, moved up.
+  - **Settings:** title 40 px, and the rows are bold, 45 px tall.
+  - **Home:**
+    - The Wi-Fi dot and text moved left.
+    - The battery is now an icon (white outline, filled green up to the level, red when low), with the percentage to its left.
+    - The date is at 30 px.
+  - `uiButtonF`: buttons with their own font and corner size.
+
+### 2026-12-09: Watch screens follow the hand edits on the design canvas (flashed)
+- `firmware/latest-ui/make_fonts.py` → `ui_fonts.h`: new fonts `F_ALERT` (Roboto Bold 40), `F_H1` (Medium 32), `F_HUGE` (Bold 60, only the letters of "Quick Help") and `F_ICON_ALERT` (warning sign, 38).
+- `firmware/latest-ui/latest-ui.ino`:
+  - **Fall screens:** a bigger warning sign and "Fall detected" (40 px), and "Are you okay?" at 32 px. The status line, the buttons and the lower text sit lower.
+  - **Quick Help:** the title is 60 px, with the content lower.
+  - **Help requested, You're OK, Wi-Fi connected:** the icon and text sit lower.
+  - **Display and Sound:** the label sits lower.
+  - **Colour:** "Call for help", "Send help alert" and "Need help" now use a stronger red `#F07B7B` (`C_RED`) instead of the soft red.
+
+### 2026-12-09: Wi-Fi QR screen: "Can't scan?" button
+- `firmware/latest-ui/latest-ui.ino`: the hotspot name and password are no longer printed under the QR code. A **Can't scan?** button (`B_WIFI_MANUAL`) shows them when tapped, for phones that can't read the QR code. Status lines ("Phone connected: page opening...", "Could not connect") replace the button in the same spot. The canvas QR artboard was changed to match.
+
+### 2026-12-09: Wi-Fi setup: phones join the hotspot first time and the page pops up sooner
+- `firmware/latest-ui/latest-ui.ino`: removed DHCP option 114 (`enableDhcpCaptivePortal`). Phones expect an HTTPS JSON address there, which the watch can't serve, and the iPhone showed "Unable to join" on the first try.
+- The hotspot's address and DNS settings are now applied before it starts (`softAPConfig` before `softAP`), so it starts once instead of being reconfigured and restarting DHCP while the phone joins.
+- The sign-in page server now handles up to 4 requests per loop instead of 1, so a phone's burst of checks on joining is answered quickly. DNS already ran in the background (AsyncUDP).
+- Once a phone joins, the watch says "Phone connected: page opening...".
+
+### 2026-12-09: New Wi-Fi portal page (white, mint, show-password eye)
+- `firmware/latest-ui/latest-ui.ino` (`wsPage`, `wsHandleRoot`): the phone's sign-in page now has a white background, black text, and a mint `#D4F4DC` header reading "SilverGuard - Wi-Fi portal".
+  - **Username:** a read-only box showing the network chosen on the watch.
+  - **Password:** a hidden box with an eye button that shows or hides the password, built from drawn icons with no outside files. The button has a label and an "on/off" state for screen readers.
+  - **Connect:** a mint button. The other portal pages (connecting, password too short) use the same style.
+- Canvas: the phone sign-in page artboard ("Wi-Fi portal on the phone") was updated to match, and its eye button works in Play.
+- The portal also shows a read-only **Device:** box with the watch's device ID (`STREAM_DEVICE_ID`) and its hotspot name, so you can tell which watch you're setting up. The device key is never shown: it's the watch's secret for the cloud server. The portal stays on the watch rather than a cloud server, because during setup the phone is on the watch's hotspot, which has no internet.
+
+### 2026-12-09: Wi-Fi works like a phone: saved networks, no wifi_config.h
+- `firmware/latest-ui/latest-ui.ino`: `wifi_config.h` is no longer used, and `wifi_config.example.h` is deleted.
+  - **Saved networks:** the watch keeps up to 5 networks it has joined, in flash (`sgwifi`: `n`, `s0..s4`, `p0..p4`), most recent first. A network saved by the earlier one-network build is moved into this list.
+  - **Joining:** at boot (`wifiBootConnect`), and every 20 s while not connected (`wifiAutoTick`, a background scan), the watch joins the strongest saved network in range. With nothing saved, it doesn't use Wi-Fi.
+  - **Choose Wi-Fi list:** networks are marked Connected or Saved. A saved one is joined straight away with its saved password, and if that fails the QR setup opens for a new password. Open networks are joined straight away. Any other network uses the QR code and sign-in page as before.
+  - **Wi-Fi page:** shows the network and its status (with the IP address), a **Choose Wi-Fi** button and **Forget this network**.
+- `firmware/latest-ui/README.md`: the Wi-Fi section is updated.
+
+### 2026-12-09: Wi-Fi setup: the sign-in page now opens on the phone
+- `firmware/latest-ui/latest-ui.ino`: the setup hotspot now hands out the watch (192.168.4.1) as the phone's DNS server, using `softAPConfig`. Before this, phones could get a DNS server they couldn't reach, so their sign-in page check never reached the watch.
+- The hotspot also turns on DHCP option 114 (`WiFi.AP.enableDhcpCaptivePortal()`), which newer Android and iPhone models use to open the page.
+- Once a phone joins, the watch shows "No page? Open 192.168.4.1 in the browser" as a fallback.
+
+### 2026-12-09: Wi-Fi setup on the watch: choose a network, scan a QR code, type the password on the phone (latest-ui 2.1, flashed)
+- `firmware/latest-ui/latest-ui.ino`: Settings > Wi-Fi now shows the network, its status and its address, plus a **Change Wi-Fi** button.
+  - **Choose Wi-Fi:** a background scan lists the 5 strongest networks, each name once, with hidden ones left out. Each row says Strong, Good or Weak, and "Open" if it has no password.
+  - **QR code:** tapping a network starts a hotspot on the watch named `SilverGuard-XXXX`, with a random 8-letter password. The watch shows it as a Wi-Fi QR code, using the ESP-IDF `qrcode` component, with the name and password written underneath.
+  - **Sign-in page:** a phone that joins is sent to a sign-in page (DNSServer + WebServer), which asks for the chosen network's password.
+  - **Connecting:** the watch tries that network for up to 15 s. It saves the network in flash (`sgwifi` namespace) only if the connection works. If it fails, the watch says so and you can retype the password. Open networks are joined straight away, with no QR code.
+  - **Hotspot shutdown:** the hotspot stops when setup is done or cancelled, when you swipe back, when another screen or a fall alarm takes over, or after 5 minutes. Fall detection keeps running throughout.
+  - **At boot:** the watch uses the saved network first, and falls back to `wifi_config.h`.
+- New screens: `SCR_WIFI_SCAN`, `SCR_WIFI_QR`, `SCR_WIFI_DONE`. Added to the canvas: Choose Wi-Fi, the QR screen, the phone's sign-in page and Wi-Fi connected.
+
+### 2026-12-09: Clean buttons and circles on the watch (latest-ui 2.1, flashed)
+- `firmware/latest-ui/ui_text.h`: added `uiShape` and `uiDisc`, which draw rounded boxes and circles with smooth edges, in even-sized strips like the text. They replace the library's `fillRoundRect` / `fillCircle`, which draw many thin, odd-sized lines that this screen showed as stray lines and jagged edges.
+- `firmware/latest-ui/latest-ui.ino`: buttons, the home pill, the page dots, the Wi-Fi dot, the icon circles, the language highlight and the level bar now use these. The divider lines under the Settings rows are removed, to keep it simple. The canvas's Settings artboard was changed to match.
+
+### 2026-12-09: Slanted ("italic") text on the watch fixed (latest-ui 2.1, flashed)
+- `firmware/latest-ui/ui_text.h`: every text box now starts on an even pixel and has an even width and height. The CO5300 screen needs this: with an odd width, each row was drawn one pixel off from the row before, so text leaned like italics.
+- `firmware/latest-ui/make_fonts.py` → `ui_fonts.h`: body and small text now use Roboto Medium instead of Regular, and the small size went from 19 to 20 px, so thin strokes are easier to read.
+
+### 2026-12-09: Watch UI back to black, mint kept; Call caregiver removed (latest-ui 2.1, flashed to the watch)
+- `firmware/latest-ui/latest-ui.ino`: the background is black again, with white text. Mint `#D4F4DC` stays for the main buttons, the "Fall detection active" pill, the selected language and the current page dot, all with black text on the mint. Help buttons are soft red with black text, and grey buttons have white text. Removed Call caregiver: the button, the Calling screen and `uiCallCaregiver`. Quick Help now has one large Send help alert button.
+- `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py`: the `call_request` alert reason was undone. It was never deployed and nothing uses it now.
+- Design canvas updated to match (Calling artboard removed), renamed "SilverGuard watch UI: black and mint".
+
+### 2026-12-09: Watch UI light theme, Roboto font, page dots (latest-ui 2.1, compiled, not flashed)
+- `firmware/latest-ui/latest-ui.ino`: all screens moved to a light theme: white background, black text, mint `#D4F4DC` for safe and main actions, soft red for help actions. Coloured text was darkened so it reads on white. On the home screen, the "Quick Help / Settings" box is replaced by three page dots (blue `#1E8BF5` = current, grey `#D9D9D9` = others; the grey ones can be tapped). The dots also appear on Quick Help and Settings. Round icons are now used on Calling, You're OK and Help requested, plus a warning sign on Fall detected. Display and Sound have a level bar. `FW_VERSION` is 2.1.
+- `firmware/latest-ui/make_fonts.py` → `ui_fonts.h`: text now uses Roboto (Regular / Medium / Bold). DejaVu Sans is kept only for the icons (✓ ☎ ⚠ ›). Added `F_SMALL_M` and `F_ICON_MID`.
+- `firmware/latest-ui/fonts/Roboto-{Regular,Medium,Bold}.ttf`: **new** (Apache 2.0).
+- Design canvas with every screen: https://claude.ai/artifact/MVrkEBQ6zgyJ8tUGjqxL4A
+- Earlier the same day, `firmware/latest-ui/` **new** (2.0): the Figma storyboard screens (home, Quick Help, Settings pages, fall check-in) on top of esp32W-models-upgraded 1.2, plus `ui_text.h` (anti-aliased 4-bit fonts) and the `call_request` reason in `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py` (not deployed). 2.0 was flashed; 2.1 is not.
+
+### 2026-12-09: Telegram alert shows Singapore time, not UTC
+- The alert said "possible fall at 05:22" for a message sent at 13:22: `datetime.now()` gives the server's clock zone, which is UTC on Cloud Run.
+- `basestation/voice/settings.py`: new `local_now()`, the time now at `dashboard.utc_offset_hours` in `config.yaml` (+8).
+- `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py` and `basestation/voice/demo.py`: the alert text uses `local_now()`.
+- **Deployed** as revision `silverguard-voice-00015-vn2` (same staging-folder method as 00010). 4 vCPU / 4 GiB, env var names and public access unchanged; log shows "Warm-up took 12.8s"; `/health` returns ok. No real alert sent yet to confirm the time on Telegram.
 
 ### 2026-12-08: Plain `pytest` from the project root works
 - `pytest.ini` (**new**): `testpaths = tests`. A bare `pytest` also collected `mic_test.py` (in `Melv-Codes/ESP32-SpeakerUSBVer/` and `firmware/FinalPrototype/`; pytest takes `*_test.py` as tests), which parses the command line on import and stopped the run. Now `pytest` = `pytest tests`: 168 passed.
