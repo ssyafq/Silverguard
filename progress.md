@@ -455,6 +455,9 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-10: Dashboard mockup v2: one neighbour in the sample data
+- `basestation/dashboard/mockup/dingleprototype2.html`: the third person in "Who gets alerts" was "Neighbour, #04-12", but the neighbour with the spare key in the emergency info is Mr Ong at #08-219. Both now say Mr Ong (neighbour, #08-219), "Phone call, after 10 min. Has the spare key". The Claude artifact was updated to match.
+
 ### 2026-12-10: Caregiver dashboard mockup v2 (`dingleprototype2.html`)
 - `basestation/dashboard/mockup/dingleprototype2.html`: **new**, built from `dingleprototpe1.html` (left unchanged) and edited as a Claude artifact (version 1796904976-93a9). It is still a static mockup with sample data. The Streamlit dashboard (`app.py`) is unchanged.
   - **Pages:** Everyone (all the people the caregiver looks after, whoever needs help first, with search by patient ID or name), then Mdm Lim (Home), History and Settings. The tab bar is at the top on desktop and at the bottom on phones. Each page has its own link (`#everyone`, `#home`, `#history`, `#care`).
