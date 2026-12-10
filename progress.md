@@ -437,7 +437,7 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 | File | What it does |
 |---|---|
-| `evaluation/recorder/protocol.json` | The recording protocol: A sensor check (4), B staged falls (10 × 3), C hard non-falls (15 × 3), D daily wear (6 tags). Per trial: kind, hold-still seconds, seconds after GO, end cue, repeats, impact expected, hint. |
+| `evaluation/recorder/protocol.json` | The recording protocol: A sensor check (4), B staged falls (8 types: 7 × 2 + get-up-fast × 1), C hard non-falls (11 × 2), D daily wear (6 tags); 5 s hold-still before GO. Per trial: kind, hold-still seconds, seconds after GO, end cue, repeats, impact expected, hint. |
 | `evaluation/recorder/make_firmware_files.py` | Writes `protocol.h` (C tables + `PROTOCOL_HASH`) and `trial_prompts.h` (5 spoken cues, edge-tts, 97 KB) for the firmware. |
 | `firmware/silverguard-recorder/silverguard-recorder.ino` | Recorder 1.0. Same sensor setup, calibration, models and pipeline logic as `esp32W-models-upgraded` 1.2, always raw output, never alarms. Screens: setup (participant, wrist, 6 pre-flight checks, sessions), trial (START, < >, BACK), run (HOLD STILL countdown → 3-2-1 ticks → GO beep → end cue), review (KEEP / REDO + the laptop's check), daily (tags, WATCH OFF, STOP twice), "did you fall?" (when either pipeline fires during daily wear). Markers in the stream (`# TRIAL START/GO/STOP/KEEP/REDO/ABORT`, `# DAILY`, `# TAG`, `# LABEL`, `# STATE`). Output through a RAM ring (up to 96 KB, ~40 s) sent by a network task on core 0; cues from an audio task on core 0; screens drawn one piece per sample. mDNS `silverguard.local`, IP on the setup screen. `TOUCH_FLIP_X` in case touch x is mirrored. |
 | `firmware/silverguard-recorder/*.h` | Copies of the product sketch's sensor and model headers (checked identical by the tests) + generated `protocol.h`, `trial_prompts.h`. |
@@ -454,6 +454,16 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 **Not checked on the watch yet:** touch x direction, the link buffer size at boot, `dropped` = 0 while screens change and cues play, cue volume.
 
 ## Part C. Change log (newest first)
+
+### 2026-12-10: Recorder protocol "lite": 2 repeats (block 26)
+- Decision (user): the lite version, 3+ people (as many as can be found), about 40 min each. Expected precision with 3 people (~45 falls): recall within about ±9 points (95% range), to be reported with the result.
+- `evaluation/recorder/protocol.json`: every B and C trial 3 → 2 repeats (`fall_get_up` stays 1). Now 15 falls + 22 non-falls + 4 checks per person; 18.5 min of recording.
+- `firmware/silverguard-recorder/protocol.h`: regenerated (`--no-voice`). `tests/test_recorder.py`: `test_session_progress_and_notes` reads the repeat count from the protocol instead of a fixed 3; 30 passed. Not recompiled, not flashed.
+
+### 2026-12-10: Recorder protocol cut down (block 26)
+- Decision (user): fewer trials per participant (was 75 trials + 4 checks, about 1.5 h with resets and 30 falls each).
+- `evaluation/recorder/protocol.json`: removed `fall_hands_out` (same as falling forward), `fall_no_hands` (riskiest for volunteers), `door_knock` (same as `table_hit`), `strap_adjust` (same as `put_down`), `lie_down` (gentle version of `sofa_drop`), `pick_up` (too gentle; likely never passes the 2.5 g trigger). `fall_get_up` 3 → 1 repeat. Hold-still before GO 10 → 5 s on every B and C trial (the pipeline looks back 2 s, `FV2_PRE`). Now 55 trials + 4 checks (22 falls), about 1 h.
+- `firmware/silverguard-recorder/protocol.h`: regenerated (`make_firmware_files --no-voice`, hash f482fdf2); `trial_prompts.h` unchanged (the cues don't depend on the trials). `tests/test_recorder.py`: 30 passed. Not recompiled (arduino-cli not on this PC's path). Still not flashed.
 
 ### 2026-12-10: End of day: dashboard mockup v2 finished, explained and shared
 - All of today's work is committed and merged into `main` (last commit b9bdcda, merge cab6177). Each change has its own entry below.

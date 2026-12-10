@@ -248,7 +248,8 @@ def test_session_progress_and_notes(tmp_path):
     w = FakeWatch()
     feed(s, w.header() + w.trial(1) + w.trial(2, keep=False))
     fb = next(t for t in s.progress("01")[1]["trials"] if t["id"] == "fall_forward")
-    assert (fb["keep"], fb["redo"], fb["repeats"]) == (1, 1, 3)
+    want = next(t["repeats"] for s_ in PROTO["sessions"] for t in s_["trials"] if t["id"] == "fall_forward")
+    assert (fb["keep"], fb["redo"], fb["repeats"]) == (1, 1, want)
     assert s.set_note(2, "slipped on the mat")
     assert Session(tmp_path, PROTO, raw_log=False).log.get(2)["notes"] == "slipped on the mat"   # reloaded from disk
 
