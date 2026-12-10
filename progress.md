@@ -455,6 +455,13 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-10: Dashboard mockup v2: "Right now" line on Mdm Lim's Home page
+- `basestation/dashboard/mockup/dingleprototype2.html`: "Her watch" now starts with what she is doing right now, with a colour square that matches the timeline. Before, it only appeared inside the "All is well" sentence, and was missing in the other three states. The live Streamlit dashboard already has a "Right now" card (`app.py`).
+  - All is well: "Right now: resting / sitting", since 1:50 pm (green striped square).
+  - Fall alert and handling it: "Right now: not moving", since 2:31 pm, just after the fall (in red).
+  - Watch not sending: "Right now: not known", last seen resting at 2:10 pm (grey striped square).
+- The Claude artifact was updated to match (version 1796908876-e336).
+
 ### 2026-12-10: Dashboard mockup v2: pick a person first, then the tabs appear
 - `basestation/dashboard/mockup/dingleprototype2.html`: the Everyone page is now the start page and has no tab bar. Choosing a person (only Mdm Lim works in the mockup) opens their pages, and the tab bar then reads "← Back", "Mdm Lim", "History", "Settings". Back returns to Everyone and the tabs disappear. The Claude artifact was updated to match (version 1796906476-2ab3).
 - Same file: the tab bar now drops down from the header when a person is chosen, with the tabs fading in one after another, and folds back up on Back. On phones the bottom bar slides up and down instead. Each page also fades in when opened. There is no animation if the device asks for reduced motion. Artifact version 1796906613-ef60.
@@ -462,6 +469,7 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 - Same file: the two attempts above are replaced by something simpler. The header is the same size on every page again, and the page fade is gone. Only the tab bar moves. On a computer the mint tab bar opens down from the header when a person is chosen and closes up on Back, with the page below moving with it. On phones the bottom bar slides up and down. There is no slide on a fresh page load or when the device asks for reduced motion, and the hidden tabs can't be reached with the keyboard. Checked in Chrome by measuring the bar's height frame by frame and with screenshots. Artifact version 1796907059-9df3. The version before any transition was 1796906476-2ab3.
 - Same file: "Updated … ago" in the header now counts up every second (30 s, 31 s … 1 min). A round refresh button beside it sets it back to "just now", and its arrow spins once. When the watch has stopped sending, refresh shows "Checked again: still nothing from the watch since 2:10 pm." "· checks every 10 s" was removed. Tested in Chrome on a computer-sized and a phone-sized window, with no script errors. Artifact version 1796907217-3f48.
 - Same file, phones only: the bottom tab bar now slides away when you scroll down and comes back when you scroll up, near the top of the page or at the very end. The bar used to cover the last lines of each page, because a later small-screen rule cut the space at the bottom from 96px to 40px. That space is now 120px (plus the phone's safe area). Tested in Chrome at phone size on Home, History and Settings, with no script errors. Artifact version 1796907662-d29a.
+- Same file: the "Updated … ago" status and its refresh button are hidden on the Everyone page. They describe one person's watch, which was unclear on a page listing everyone; each row there already has "Last heard". They still show on a person's pages. Artifact version 1796908208-be0c.
 
 ### 2026-12-10: Dashboard mockup v2: one neighbour in the sample data
 - `basestation/dashboard/mockup/dingleprototype2.html`: the third person in "Who gets alerts" was "Neighbour, #04-12", but the neighbour with the spare key in the emergency info is Mr Ong at #08-219. Both now say Mr Ong (neighbour, #08-219), "Phone call, after 10 min. Has the spare key". The Claude artifact was updated to match.
