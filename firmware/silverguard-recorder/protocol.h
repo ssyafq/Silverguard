@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 
-#define PROTOCOL_HASH "b22de713"
+#define PROTOCOL_HASH "050cd4b5"
 
 enum { TK_CHECK = 0, TK_FALL = 1, TK_NONFALL = 2 };
 enum { TE_DONE = 0, TE_GETUP = 1 };
@@ -16,39 +16,33 @@ const SgTrial SG_TRIALS[] = {
   {"still_wrist", "Still on wrist", "Sit, arm resting on the table or your lap. Don't move.", 0, 5, 60, 0, 1},
   {"walk", "Walk", "Walk at your normal pace. Turn around when you need to.", 0, 5, 120, 0, 1},
   {"arm_swing", "Arm swings", "Big arm swings, forwards and backwards.", 0, 5, 60, 0, 1},
-  {"fall_forward", "Fall forward", "Stand. At GO fall forward onto the mat. Lie still until it says get up.", 1, 10, 20, 1, 3},
-  {"fall_backward", "Fall backward", "Stand. At GO fall backward onto the mat. Lie still until it says get up.", 1, 10, 20, 1, 3},
-  {"fall_side_left", "Fall left", "Stand. At GO fall sideways to your left. Lie still until it says get up.", 1, 10, 20, 1, 3},
-  {"fall_side_right", "Fall right", "Stand. At GO fall sideways to your right. Lie still until it says get up.", 1, 10, 20, 1, 3},
-  {"fall_trip", "Trip while walking", "Stand. At GO walk 3 steps, then trip forward onto the mat. Lie still.", 1, 10, 25, 1, 3},
-  {"fall_from_sitting", "Fall off chair", "Sit on the chair. At GO slide sideways off it onto the mat. Lie still.", 1, 10, 20, 1, 3},
-  {"fall_slow_collapse", "Slow collapse", "Stand. At GO let your knees give way and slump down slowly. Lie still.", 1, 10, 20, 1, 3},
-  {"fall_hands_out", "Fall, hands out", "Stand. At GO fall forward and catch yourself with both hands. Lie still.", 1, 10, 20, 1, 3},
-  {"fall_no_hands", "Fall, no hands", "Stand. At GO fall forward without putting your hands out (mat!). Lie still.", 1, 10, 20, 1, 3},
-  {"fall_get_up", "Fall, get up fast", "Stand. At GO fall any way, count to 5, then get up on your own.", 1, 10, 20, 1, 3},
-  {"sit_hard", "Sit down hard", "Stand by a chair. At GO drop hard onto it. Stay seated.", 2, 10, 15, 0, 3},
-  {"sofa_drop", "Flop on sofa", "Stand by a sofa or bed. At GO flop down onto it.", 2, 10, 15, 0, 3},
-  {"lie_down", "Lie down on bed", "Sit on the bed. At GO lie down normally and stay there.", 2, 10, 20, 0, 3},
-  {"floor_sit", "Sit on floor", "Stand. At GO sit down on the floor quickly.", 2, 10, 15, 0, 3},
-  {"clap", "Clap", "At GO clap 5 times, hard.", 2, 10, 15, 0, 3},
-  {"table_hit", "Hit the table", "At GO hit the table 3 times with the watch hand.", 2, 10, 15, 0, 3},
-  {"put_down", "Put watch down", "At GO take the watch off and put it down on the table.", 2, 10, 15, 0, 3},
-  {"strap_adjust", "Adjust strap", "At GO take the watch off, put it back on, adjust the strap.", 2, 10, 20, 0, 3},
-  {"wave", "Wave", "At GO wave fast, as if to someone far away.", 2, 10, 15, 0, 3},
-  {"stumble_recover", "Stumble, no fall", "At GO walk, trip and catch yourself without falling.", 2, 10, 15, 0, 3},
-  {"jump", "Jump", "At GO jump 3 times.", 2, 10, 15, 0, 3},
-  {"stairs_down", "Down the stairs", "Stand at the top of the stairs. At GO walk down one flight.", 2, 10, 30, 0, 3},
-  {"jog", "Jog", "At GO jog for 30 seconds.", 2, 10, 30, 0, 3},
-  {"pick_up", "Pick up from floor", "At GO bend down and pick something up off the floor.", 2, 10, 15, 0, 3},
-  {"door_knock", "Knock on door", "At GO knock hard on a door 5 times with the watch hand.", 2, 10, 15, 0, 3},
+  {"fall_forward", "Fall forward", "Stand. At GO fall forward onto the mat. Lie still until it says get up.", 1, 5, 20, 1, 2},
+  {"fall_backward", "Fall backward", "Stand. At GO fall backward onto the mat. Lie still until it says get up.", 1, 5, 20, 1, 2},
+  {"fall_side_left", "Fall left", "Stand. At GO fall sideways to your left. Lie still until it says get up.", 1, 5, 20, 1, 2},
+  {"fall_side_right", "Fall right", "Stand. At GO fall sideways to your right. Lie still until it says get up.", 1, 5, 20, 1, 2},
+  {"fall_trip", "Trip while walking", "Stand. At GO walk 3 steps, then trip forward onto the mat. Lie still.", 1, 5, 25, 1, 2},
+  {"fall_from_sitting", "Fall off chair", "Sit on the chair. At GO slide sideways off it onto the mat. Lie still.", 1, 5, 20, 1, 2},
+  {"fall_slow_collapse", "Slow collapse", "Stand. At GO let your knees give way and slump down slowly. Lie still.", 1, 5, 20, 1, 2},
+  {"fall_get_up", "Fall, get up fast", "Stand. At GO fall any way, count to 5, then get up on your own.", 1, 5, 20, 1, 1},
+  {"sit_hard", "Sit down hard", "Stand by a chair. At GO drop hard onto it. Stay seated.", 2, 5, 15, 0, 2},
+  {"sofa_drop", "Flop on sofa", "Stand by a sofa or bed. At GO flop down onto it.", 2, 5, 15, 0, 2},
+  {"floor_sit", "Sit on floor", "Stand. At GO sit down on the floor quickly.", 2, 5, 15, 0, 2},
+  {"clap", "Clap", "At GO clap 5 times, hard.", 2, 5, 15, 0, 2},
+  {"table_hit", "Hit the table", "At GO hit the table 3 times with the watch hand.", 2, 5, 15, 0, 2},
+  {"put_down", "Put watch down", "At GO take the watch off and put it down on the table.", 2, 5, 15, 0, 2},
+  {"wave", "Wave", "At GO wave fast, as if to someone far away.", 2, 5, 15, 0, 2},
+  {"stumble_recover", "Stumble, no fall", "At GO walk, trip and catch yourself without falling.", 2, 5, 15, 0, 2},
+  {"jump", "Jump", "At GO jump 3 times.", 2, 5, 15, 0, 2},
+  {"stairs_down", "Down the stairs", "Stand at the top of the stairs. At GO walk down one flight.", 2, 5, 30, 0, 2},
+  {"jog", "Jog", "At GO jog for 30 seconds.", 2, 5, 30, 0, 2},
 };
-const int SG_N_TRIALS = 29;
+const int SG_N_TRIALS = 23;
 
 const SgSession SG_SESSIONS[] = {
   {'A', "Sensor check", 0, 4, false},
-  {'B', "Staged falls", 4, 10, false},
-  {'C', "Hard non-falls", 14, 15, false},
-  {'D', "Daily wear", 29, 0, true},
+  {'B', "Staged falls", 4, 8, false},
+  {'C', "Hard non-falls", 12, 11, false},
+  {'D', "Daily wear", 23, 0, true},
 };
 const int SG_N_SESSIONS = 4;
 
