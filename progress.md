@@ -247,7 +247,7 @@ Last full review: **2026-11-17** (last change: 2026-12-10)
 | `Dockerfile`, `deploy.ps1` | Cloud Run deploy: the script stores the password in Secret Manager (`silverguard-dashboard-password`), gives the service Firestore access, copies only the dashboard files to a temp folder and deploys `silverguard-dashboard`. |
 | `README.md` | Steps to go online: run locally → create Supabase → Telegram bot → deploy to Streamlit Community Cloud (private). Table of where each secret lives. Privacy notes. |
 | `Caregiver dashboard@1x.png` | The design the page was built from. |
-| `mockup/` | HTML design mockups, not the live app: `final.html` (built from the engineer draft `v1_engineer.html` and `caregiver_review.md`, both no longer in the folder as of 2026-12-06) plus five alternative prototypes `p1_glance.html` … `p5_questions.html` to compare and test with caregivers. Sample data only. |
+| `mockup/` | HTML design mockups, not the live app: `final.html` (built from the engineer draft `v1_engineer.html` and `caregiver_review.md`, both no longer in the folder as of 2026-12-06) plus five alternative prototypes `p1_glance.html` … `p5_questions.html` to compare and test with caregivers. `dingleprototpe1.html` (typo in the name kept, unchanged) and **`dingleprototype2.html`, the latest design (2026-12-10)**: Everyone page first, then the person's Home / History / Settings, patient IDs, emergency info, "Right now" line. Same page as the shared Claude artifact (https://claude.ai/artifact/58JfzZ2Mk2Vz5VDRA2S28w). Sample data only. |
 
 **Status:** live at https://silverguard-dashboard-ukbjbszfja-as.a.run.app (password-protected), reading Firestore. The sidebar can still switch to sample data. Check-ins, impact snippets and battery are not in Firestore yet, so those parts stay empty.
 
@@ -454,6 +454,13 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 **Not checked on the watch yet:** touch x direction, the link buffer size at boot, `dropped` = 0 while screens change and cues play, cue volume.
 
 ## Part C. Change log (newest first)
+
+### 2026-12-10: End of day: dashboard mockup v2 finished, explained and shared
+- All of today's work is committed and merged into `main` (last commit b9bdcda, merge cab6177). Each change has its own entry below.
+- `basestation/dashboard/mockup/` row in Block 11 now lists `dingleprototpe1.html` and `dingleprototype2.html`.
+- The Claude artifact of the dashboard can now be opened by anyone with the link: https://claude.ai/artifact/58JfzZ2Mk2Vz5VDRA2S28w. It matches `dingleprototype2.html`.
+- A Google Doc explaining every part of the dashboard (pages, status card states, Right now line, timeline colours, patient IDs vs NRIC, layout, what is mockup-only, open items) was written in Syafiq's Google Drive: "SilverGuard caregiver dashboard: design and behaviour (prototype v2)". Not in the repo; ask Syafiq for the link.
+- Open decision for the team, from that doc: build the real caregiver page as HTML + JavaScript reading Firestore, or cut the design down to what Streamlit can do.
 
 ### 2026-12-10: Dashboard mockup v2: "Right now" line on Mdm Lim's Home page
 - `basestation/dashboard/mockup/dingleprototype2.html`: "Her watch" now starts with what she is doing right now, with a colour square that matches the timeline. Before, it only appeared inside the "All is well" sentence, and was missing in the other three states. The live Streamlit dashboard already has a "Right now" card (`app.py`).
