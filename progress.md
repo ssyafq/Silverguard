@@ -6,7 +6,7 @@ The running record of **what exists in the project, block by block**, and **ever
 - `context.md` = design and decisions (the *why*).
 - `progress.md` = what has actually been built, file by file, and when it changed (the *what*).
 
-Last full review: **2026-11-17** (last change: 2026-12-08)
+Last full review: **2026-11-17** (last change: 2026-12-10)
 
 ---
 
@@ -454,6 +454,15 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 **Not checked on the watch yet:** touch x direction, the link buffer size at boot, `dropped` = 0 while screens change and cues play, cue volume.
 
 ## Part C. Change log (newest first)
+
+### 2026-12-10: Caregiver dashboard mockup v2 (`dingleprototype2.html`)
+- `basestation/dashboard/mockup/dingleprototype2.html`: **new**, built from `dingleprototpe1.html` (left unchanged) and edited as a Claude artifact (version 1796904976-93a9). It is still a static mockup with sample data. The Streamlit dashboard (`app.py`) is unchanged.
+  - **Pages:** Everyone (all the people the caregiver looks after, whoever needs help first, with search by patient ID or name), then Mdm Lim (Home), History and Settings. The tab bar is at the top on desktop and at the bottom on phones. Each page has its own link (`#everyone`, `#home`, `#history`, `#care`).
+  - **Patient IDs:** a made-up ID such as `SG-P0142`, not the NRIC (because of the PDPC's NRIC guidelines). It is shown in the header with a Copy button, in the Everyone list and in Settings.
+  - **Emergency info:** during an alert, the alert card shows the address, how to get in, the nearest help and the blood-thinner warning. It also has Call 995 and Copy-for-paramedics buttons. Settings has the full patient details.
+  - **Look:** mint theme `#D4F4DC`, with a dark-green pill for the current tab. Open sections with dark rules instead of boxes, and bigger headings. The page uses the full width, with 15% side margins on wide screens.
+  - **Timeline:** one bar, with an Expand button that shows every hour. Up and moving is pastel orange with a pink edge, resting is green stripes and asleep is purple with a light-blue edge. Alerts are red, and the hour marks sit at the real times (they used to be evenly spaced).
+  - **Weekly chart:** the same colours as the timeline. The alert list shows the 2 latest alerts plus a "More alerts" drop-down.
 
 ### 2026-12-10: Language setting works: screens and the voice check-in follow it (flashed; server deployed)
 - **Flashed** to the watch (COM8, hash verified, 2,893,811 bytes = 91% of flash). The boot self-tests all PASS. The log showed `# ui: language set to Malay` while the watch was being tried.
