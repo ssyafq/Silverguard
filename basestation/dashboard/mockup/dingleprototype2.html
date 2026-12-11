@@ -534,6 +534,34 @@
   .nowsw.stop{background:var(--alert-bg);box-shadow:inset 0 0 0 2px var(--t-alert)}
   .nowsw.unk{background:repeating-linear-gradient(135deg,#D8D3C9 0 2px,#fff 2px 6px);box-shadow:inset 0 0 0 1.5px #B9B3A8}
   .stat.now b.red{color:var(--alert)}
+  /* caregiver information assistant */
+  .chat-launch{position:fixed;right:24px;bottom:24px;z-index:8;min-height:52px;padding:0 18px;border:0;border-radius:999px;background:var(--brand);color:#fff;font-weight:600;box-shadow:0 4px 18px #0002;cursor:pointer}
+  .chat-panel{position:fixed;right:24px;bottom:88px;z-index:8;width:min(390px,calc(100vw - 24px));height:min(560px,calc(100dvh - 120px));background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 40px #0003;display:flex;flex-direction:column;overflow:hidden}
+  .chat-panel[hidden]{display:none}.chat-head{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .chat-head b{display:block;font-size:16px}.chat-head small{color:var(--ink2);font-size:13px}.chat-close{border:0;background:transparent;font-size:24px;color:var(--ink2);cursor:pointer;min-width:40px;min-height:40px}
+  .chat-messages{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px}.chat-msg{max-width:92%;padding:10px 12px;border-radius:12px;background:#F2F0EA;font-size:14.5px;white-space:pre-wrap}.chat-msg.user{align-self:flex-end;background:var(--brand-soft)}
+  .chat-suggestions{display:flex;gap:7px;flex-wrap:wrap;padding:0 14px 10px}.chat-suggestions button{border:1px solid #CFC9BE;border-radius:999px;background:#fff;color:var(--brand);padding:6px 10px;font:500 13px "IBM Plex Sans",system-ui,sans-serif;cursor:pointer}
+  .chat-form{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}.chat-form input{min-width:0;flex:1;font:inherit;font-size:15px;border:1px solid #CFC9BE;border-radius:10px;padding:10px 12px}.chat-form button{border:0;border-radius:10px;background:var(--brand);color:#fff;padding:0 14px;font-weight:600;cursor:pointer}
+  .chat-disclaimer{font-size:12px;color:var(--ink3);padding:0 14px 10px;margin:0}
+  /* brief motion helps show which page or message just appeared */
+  .tabs a{transition:color .18s ease,border-color .2s ease,transform .2s ease}
+  .tabs a svg{transition:transform .2s ease}
+  .tabs a[aria-current=page] svg{transform:translateY(-2px) scale(1.06)}
+  .page:not([hidden]){animation:page-arrive .24s ease-out both}
+  .chat-panel:not([hidden]){animation:chat-arrive .22s cubic-bezier(.2,.75,.25,1) both}
+  .chat-msg{animation:message-arrive .2s ease-out both}
+  .chat-launch{transition:transform .18s ease,box-shadow .18s ease}
+  .chat-launch:hover{transform:translateY(-2px);box-shadow:0 7px 22px #0003}
+  .chat-form button,.chat-suggestions button,.chat-close{transition:background-color .16s ease,color .16s ease,transform .16s ease}
+  .chat-form button:hover,.chat-suggestions button:hover{transform:translateY(-1px)}
+  @keyframes page-arrive{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes chat-arrive{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+  @keyframes message-arrive{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+  @media(prefers-reduced-motion:reduce){
+    .tabs a,.tabs a svg,.chat-launch,.chat-form button,.chat-suggestions button,.chat-close{transition:none!important}
+    .page:not([hidden]),.chat-panel:not([hidden]),.chat-msg{animation:none!important}
+  }
+  @media(max-width:560px){.chat-launch{right:14px;bottom:76px}.chat-panel{right:8px;bottom:136px;width:calc(100vw - 16px);height:min(560px,calc(100dvh - 160px))}}
 </style>
 </head>
 <body>
@@ -544,6 +572,7 @@
   <button data-state="handling">You're handling it</button>
   <button data-state="fine">All is well</button>
   <button data-state="gone">The watch stops sending</button>
+  <button id="alert-sound-toggle" type="button" aria-pressed="true">Fall sound: on</button>
 </div>
 
 <div class="wrap">
@@ -733,6 +762,14 @@
   </section>
 </div>
 
+<button class="chat-launch" id="chat-launch" aria-expanded="false" aria-controls="care-chat">Ask about Mdm Lim</button>
+<section class="chat-panel" id="care-chat" aria-label="Caregiver information assistant" hidden>
+  <div class="chat-head"><div><b>Caregiver assistant</b><small>Sample information · Mdm Lim (SG-P0142)</small></div><button class="chat-close" id="chat-close" aria-label="Close chat">×</button></div>
+  <div class="chat-messages" id="chat-messages" aria-live="polite"></div>
+  <div class="chat-suggestions" aria-label="Suggested questions"><button type="button">Summarise today</button><button type="button">Medicines and allergies</button><button type="button">Recent alerts</button></div>
+  <form class="chat-form" id="chat-form"><input id="chat-input" aria-label="Ask about Mdm Lim" placeholder="Ask about her care information…" autocomplete="off"><button type="submit">Ask</button></form>
+  <p class="chat-disclaimer">Uses only the sample data shown here. Not medical advice.</p>
+</section>
 <div id="toast" role="status" style="position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1E2724;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center"></div>
 
 <script>
@@ -1055,10 +1092,33 @@ function render(){
   document.querySelectorAll('.mock button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.state===state));
 }
 
+let alertSoundOn=true;
+function playFallSound(){
+  if(!alertSoundOn) return;
+  try{
+    const AudioCtx=window.AudioContext||window.webkitAudioContext;
+    if(!AudioCtx) return;
+    const ctx=new AudioCtx(), now=ctx.currentTime;
+    [[880,0],[660,.22],[880,.52]].forEach(([hz,delay])=>{
+      const osc=ctx.createOscillator(), gain=ctx.createGain(), start=now+delay;
+      osc.type='sine'; osc.frequency.value=hz; gain.gain.setValueAtTime(.0001,start);
+      gain.gain.exponentialRampToValueAtTime(.16,start+.025); gain.gain.setValueAtTime(.16,start+.12);
+      gain.gain.exponentialRampToValueAtTime(.0001,start+.2); osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(start); osc.stop(start+.21);
+    });
+    setTimeout(()=>ctx.close(),1000);
+  }catch(e){ /* Sound may be unavailable in a restricted browser. */ }
+}
+document.getElementById('alert-sound-toggle').addEventListener('click',ev=>{
+  alertSoundOn=!alertSoundOn; ev.currentTarget.setAttribute('aria-pressed',String(alertSoundOn));
+  ev.currentTarget.textContent='Fall sound: '+(alertSoundOn?'on':'off');
+});
 function setState(s){
+  const newFall=s==='alert'&&state!=='alert';
   if (s==='handling' && !handledAt) handledAt='2:33 pm';
   if (s==='alert'){ countdown=225; handledAt=null; EVENTS[0].fa=false; }
   state=s; render(); startTimer();
+  if(newFall){ toast('Possible fall detected. Please check Mdm Lim.'); playFallSound(); }
 }
 function startTimer(){
   clearInterval(timer); if(state!=='alert') return;
@@ -1086,6 +1146,38 @@ addEventListener('scroll',()=>{ if(scrollQ) return; scrollQ=true; requestAnimati
   else if (d<-6) tw.classList.remove('tucked');
   if (Math.abs(d)>6 || y<60) lastY=y;
 }); },{passive:true});
+/* Local prototype assistant: answers only from the sample records above. */
+function careSummary(){
+  const status=state==='alert'?'Possible fall at 2:31 pm; no answer to either check-in yet. You were alerted and should check on her now.':state==='handling'?'Possible fall at 2:31 pm; you are handling it.':state==='gone'?'The watch stopped sending at 2:10 pm. Her current status is unknown; check on her in person.':'She is resting at home; no active alert is waiting for you.';
+  return `${PATIENT.name} (${PATIENT.id})\n• Now: ${status}\n• Conditions: ${PATIENT.medical}.\n• Medicines: ${PATIENT.meds.replace(/<[^>]+>/g,'')}\n• Allergy: ${PATIENT.allergy}.\n• Recent history: yesterday's possible fall was cleared after she said she was fine; Tuesday's fall was resolved by you, with a bruised right knee and GP visit on 3 Dec.\n• Home: ${PATIENT.address}. ${PATIENT.access}`;
+}
+function careAnswer(question){
+  const q=question.toLowerCase();
+  if(/\b(mr tan|siti|rajan|wong|another patient|other patient)\b/.test(q)) return 'This chat is scoped to Mdm Lim (SG-P0142). I do not have detailed records for the other people in this prototype.';
+  if(/summari|overview|today|everything|all the information|patient/.test(q)) return careSummary();
+  if(/medicine|medication|drug|pill|warfarin|metformin|taking/.test(q)) return `Medicines listed: ${PATIENT.meds.replace(/<[^>]+>/g,'')} Known warning: because warfarin is a blood thinner, the sample record says a knock to the head needs a hospital check.`;
+  if(/allerg|penicillin/.test(q)) return `The listed allergy is ${PATIENT.allergy}.`;
+  if(/condition|diagnos|health|medical/.test(q)) return `Listed conditions: ${PATIENT.medical}. Listed medicines: ${PATIENT.meds.replace(/<[^>]+>/g,'')}. This is a record summary, not a diagnosis.`;
+  if(/fall|alert|incident|happen|recent/.test(q)) return `Current status: ${state==='alert'?'Possible fall at 2:31 pm; no answer to two check-ins. The alert is waiting for you.':state==='handling'?'Possible fall at 2:31 pm; you are handling it.':state==='gone'?'Watch stopped sending at 2:10 pm, so her current status is unknown.':'No active alert. She said she was fine after yesterday\'s possible fall. On Tue 2 Dec, she reported knee pain after a bathroom slip; your note says bruised right knee, no fracture, and GP visit on 3 Dec.'} The watch can miss falls and can also raise false alarms.`;
+  if(/address|where|home|door|key|neighbor|neighbour|paramedic|getting in/.test(q)) return `Home: ${PATIENT.address}. Access: ${PATIENT.access} Nearest help: ${PATIENT.nearest}.`;
+  if(/movement|activity|move|sleep|sleeping|usual|week/.test(q)) return 'The sample week shows 160–205 minutes of movement per day, within the displayed usual range of 160–220 minutes. The watch recorded 1–3 overnight wake-ups each night. This is activity tracking, not a health assessment.';
+  if(/gp|doctor|clinic|contact/.test(q)) return `Listed GP: ${PATIENT.gp}.`;
+  if(/help|emergency|ambulance|urgent|head/.test(q)) return `If she may be injured or in immediate danger, call local emergency services. The sample record says a knock to the head needs a hospital check because she takes warfarin. Listed allergy: ${PATIENT.allergy}. This chat cannot assess an emergency.`;
+  return 'I can summarize her current status, recent alerts, movement, conditions, medicines, allergies, GP, or home access. I can only use the sample information shown in this prototype.';
+}
+function addChatMessage(text,who){
+  const node=document.createElement('div'); node.className='chat-msg'+(who==='user'?' user':''); node.textContent=text;
+  document.getElementById('chat-messages').appendChild(node); node.scrollIntoView({block:'end'});
+}
+function submitChat(text){ const q=text.trim(); if(!q) return; addChatMessage(q,'user'); addChatMessage(careAnswer(q),'assistant'); }
+const chatPanel=document.getElementById('care-chat'), chatLaunch=document.getElementById('chat-launch');
+function toggleChat(open){ chatPanel.hidden=!open; chatLaunch.setAttribute('aria-expanded',String(open)); if(open) document.getElementById('chat-input').focus(); else chatLaunch.focus(); }
+chatLaunch.addEventListener('click',()=>toggleChat(chatPanel.hidden));
+document.getElementById('chat-close').addEventListener('click',()=>toggleChat(false));
+document.getElementById('chat-form').addEventListener('submit',ev=>{ev.preventDefault();const input=document.getElementById('chat-input');submitChat(input.value);input.value='';input.focus();});
+document.querySelectorAll('.chat-suggestions button').forEach(b=>b.addEventListener('click',()=>submitChat(b.textContent)));
+addChatMessage('Hi. I can summarize the sample records for Mdm Lim. What would you like to know?','assistant');
+
 function route(){
   const k=location.hash.slice(1), p=PAGES.includes(k)?k:'everyone';
   PAGES.forEach(n=>{ document.getElementById('p-'+n).hidden = n!==p; });
