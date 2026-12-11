@@ -6,7 +6,7 @@ The running record of **what exists in the project, block by block**, and **ever
 - `context.md` = design and decisions (the *why*).
 - `progress.md` = what has actually been built, file by file, and when it changed (the *what*).
 
-Last full review: **2026-11-17** (last change: 2026-12-10)
+Last full review: **2026-11-17** (last change: 2026-12-11)
 
 ---
 
@@ -38,7 +38,7 @@ Last full review: **2026-11-17** (last change: 2026-12-10)
 | 22 | Gyro study: does the gyro help the fall model? | Obj 2 | **Done 2026-12-06.** Gyro alone worse (2.7× false alarms); accel + gyro ~10% fewer false alarms after stage 3, FallAllD only → **stay accel-only** | `notebooks/fall/testing for gyro/` |
 | 23 | Fall physics features (descent, impact, stillness) | Obj 2 | **Done 2026-12-06.** Confirmation stage: −38% false alarms on the 7 test people but −2.2 points falls → **fails the pre-set rule, not on the watch**; test people used up | `notebooks/fall/fall physics features/` |
 | 24 | Grid search of the stage 2 model (XGBoost, GPU) | Obj 2 | **Done 2026-12-06.** 96 settings; best −8% on windows, no gain in the pipeline → **no setting adopted** | `notebooks/fall/fall gridsearch/` |
-| 25 | Watch firmware with the upgraded fall pipeline (shadow mode) | Obj 2 | **Built 2026-12-06, not yet flashed.** V2 (P4 + score) runs beside today's pipeline and prints its verdict; today's still raises alarms. Gyro sign measured at calibration | `firmware/esp32W-models-upgraded/` |
+| 25 | Watch firmware with the upgraded fall pipeline (V2: XGBoost + XGBoost) | Obj 2 | Built 2026-12-06 in shadow mode; carried into `latest-ui` (flashed). **2026-12-11: V2 raises the alarms in `latest-ui` (`FALL_ALARM_V2 1`), forest + 20° pipeline in shadow.** Gyro sign measured at calibration | `firmware/esp32W-models-upgraded/`, `firmware/latest-ui/` |
 | 26 | Recording tools: test firmware + laptop recorder for our own recordings | Obj 4 | **Built 2026-12-08, not yet flashed.** Guided trials (sessions A–D from `protocol.json`), pre-flight checks, KEEP/REDO, daily-wear tags + "did you fall?"; laptop cuts trials, checks them on the spot, dashboard, Drive backup. Firmware compiles; 30 tests pass | `firmware/silverguard-recorder/`, `evaluation/recorder/` |
 
 ---
@@ -455,6 +455,23 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-11: Fall alarms switched to V2 (XGBoost + XGBoost); forest pipeline now in shadow (blocks 21, 25)
+- Decision (user): the watch's alarms come from V2 ("P4 + score", `fall_v2.h`: XGBoost stage 2 + XGBoost confirmation 3.0 s after the spike) instead of the 30-tree forest + 20° turn. Made before the planned check on our own recordings, so the recordings should compare the two.
+- Checked first: until now V2 only printed `[V2 shadow]` lines; `raiseFallAlarm()` was called only by the forest path (`FALL_V2_SHADOW 1` since `aa1daad`).
+- `firmware/latest-ui/latest-ui.ino`:
+  - New switch `FALL_ALARM_V2 1` (needs `FALL_V2_SHADOW 1`, `#error` otherwise). 0 = the forest raises alarms again, exactly as before.
+  - `fv2Confirm()`: a V2 FALL verdict calls `raiseFallAlarm()`; a data gap before the verdict also alarms (turn −1), the same "alarm to be safe" rule as the forest. Lines are tagged `[V2]` instead of `[V2 shadow]`.
+  - `fv2Step()`: keeps the candidate's peak (`v2_peak`) and lowest |a| in the 1 s before the spike (`v2_min_g`) for the alarm line and the cloud fall message.
+  - `confirmPending()` (forest): with `FALL_ALARM_V2 1` it prints `[forest shadow] FALL ...` and counts `n_forest_fall`, but raises no alarm. `# EVENT FALL` (RAW_STREAM) is now printed here, not in `raiseFallAlarm()`, so `# EVENT` lines stay the forest's verdict and `# V2 EVENT` lines V2's: `evaluation/recorder/parse.py` needs no change.
+  - `raiseFallAlarm(score, peak, turn, min_g)`: takes the deciding pipeline's values instead of reading the forest's `pend_*`. `sendFall()` gets V2's stage 2 score and peak. The check-in's `/alert`, help and "still" messages use `last_fall_score` (this alarm's score) instead of `pend_score`.
+  - `resumeFromAlarm()`: also clears the forest's `pending` (seq restarts, so a shadow candidate would be stale).
+  - `# status_v2` line: `alarms_from=v2|forest` and `forest_falls=` replace "(today's pipeline: falls=)". Boot header says which pipeline raises the alarms.
+- The trigger (`FALL_TRIGGER_G` = 2.5 g in `fall_model.h`) is shared by both pipelines.
+- V2 needs the gyro sign from the 6-position calibration (hold BOOT 3 s); until then it runs without the two descent features.
+- **Compiles** (arduino-cli, `esp32:esp32:esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=opi`): 2,902,585 bytes (92%), globals 169,472 bytes (51%), no errors or warnings from the sketch.
+- **Flashed** to the watch on COM8 (hash verified). Boot log: all self-tests PASS (V2: worst probability error 1.1e-3); "V2 pipeline: ON, RAISES THE ALARMS"; gyro sign +1 (already saved from an earlier calibration); `# status_v2 ... alarms_from=v2`. The older `# models:` / `# confirm:` header lines still described the forest pipeline (now the shadow one).
+- Boot header fixed: with `FALL_ALARM_V2 1` it prints `# fall alarms: V2 = peak > 2.5 g -> XGBoost stage 2 -> XGBoost confirmation ...` and labels the forest lines `SHADOW, prints only, no alarms`; the still/moving forest gets its own `# activity (still/moving)` line. No parser reads these lines. Compiles (2,902,841 bytes, 92%); **not flashed** (the flashed build differs only in these header lines).
+
 ### 2026-12-10: Recorder protocol "lite": 2 repeats (block 26)
 - Decision (user): the lite version, 3+ people (as many as can be found), about 40 min each. Expected precision with 3 people (~45 falls): recall within about ±9 points (95% range), to be reported with the result.
 - `evaluation/recorder/protocol.json`: every B and C trial 3 → 2 repeats (`fall_get_up` stays 1). Now 15 falls + 22 non-falls + 4 checks per person; 18.5 min of recording.
@@ -499,6 +516,41 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
   - **Look:** mint theme `#D4F4DC`, with a dark-green pill for the current tab. Open sections with dark rules instead of boxes, and bigger headings. The page uses the full width, with 15% side margins on wide screens.
   - **Timeline:** one bar, with an Expand button that shows every hour. Up and moving is pastel orange with a pink edge, resting is green stripes and asleep is purple with a light-blue edge. Alerts are red, and the hour marks sit at the real times (they used to be evenly spaced).
   - **Weekly chart:** the same colours as the timeline. The alert list shows the 2 latest alerts plus a "More alerts" drop-down.
+
+### 2026-12-11: PSRAM on: the voice check-in had run out of memory (flashed)
+- **Flashed:** hash verified, 2,902,245 bytes (92%). Boots cleanly, self-tests all PASS. The full rebuild with the new option took about 40 min. Waiting for a fall test (the check-in log line now shows free PSRAM).
+- Live log of a fall test (user still saw the timer stop). The signal was fine (−58 to −77 dBm):
+  - Before the check-in: free heap 75,748, largest block 31,732.
+  - After the TLS connection: largest block **9,204**.
+  - So the recording buffer could not be allocated (it fell back to recording and sending in step), and the upload then failed: `# voice: upload failed (connection dropped)`.
+  - TLS needs memory for every record it sends: with almost none left, writes stall and then fail.
+- Fix: build with the board's 8 MB octal PSRAM (ESP32-S3R8). FQBN is now `esp32:esp32:esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=opi`. Large allocations, including mbedTLS buffers, then come from PSRAM.
+- `firmware/latest-ui/latest-ui.ino`:
+  - The recording buffer is the whole 7 s (224 KB) in PSRAM (`ps_malloc`). Normal RAM, then the old way, are fallbacks.
+  - The check-in log line also prints free PSRAM.
+
+### 2026-12-11: Voice check-in: the mic records in its own task, so slow Wi-Fi no longer stops it (flashed)
+- Problem (user): the recording timer paused at 2 s.
+  - `cvUploadMic` read 8 ms of mic and then sent it, in one loop. When the network was slow, `c.write` waited, so the timer stopped and the mic audio of that wait was lost (the I2S buffer overflows).
+  - Slow or weak Wi-Fi set it off, but the coupling was the bug.
+- `firmware/latest-ui/latest-ui.ino`:
+  - `cvRecTask`, on core 0 (free during a check-in: the cloud stream is held), records into a ring buffer in real time.
+  - The upload sends from the buffer in writes of up to 2 KB. Taps and dots are checked every 0.1 s, and the timer follows the recording, not the upload.
+  - The buffer is as big as memory allows: up to the whole 7 s, leaving 48 KB for Wi-Fi and TLS. It needs at least 0.5 s; with less, it falls back to the old way (`cvUploadMicInline`) and says so in the log.
+  - When the buffer is full, the recorder waits rather than overwrite unsent audio, and counts it.
+  - New log line after each upload: `# voice: sent 7.0 s of audio in X s; the upload fell up to Y s behind (buffer Z s, full N times)`.
+- PSRAM is off in this build (FQBN `PSRAM=disabled`), so the buffer is in normal RAM.
+- Flashed: hash verified, self-tests PASS. Not yet tried on a real check-in.
+
+### 2026-12-11: Wi-Fi radio: full transmit power, 20 MHz channel, signal strength in the log (flashed)
+- `firmware/latest-ui/latest-ui.ino`: new `wifiRadioTune()`, called after every `WiFi.mode()` (boot, Wi-Fi setup start and stop).
+  - It sets 19.5 dBm transmit power and a 20 MHz channel (`esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20)`): narrower is harder to disturb and holds on a weaker signal.
+  - Modem sleep was already off.
+- The `# cloud:` status line now prints `rssi=… dBm ch=… tx=… dBm` while connected, so the signal can be measured.
+- Why: the watch showed weak Wi-Fi 1–2 m from a phone hotspot (Maximize Compatibility on).
+- **Flashed.** Measured on the phone hotspot at 1–2 m: rssi −64 to −70 dBm (channel 6, tx 20.0 dBm), a good signal for an ESP32, which holds a link to about −85.
+  - The yellow "weak" icon was too strict, so `WIFI_WEAK_RSSI` is now −80 (was −70).
+  - Flashed again: hash verified.
 
 ### 2026-12-10: Choose Wi-Fi: "Searching..." no longer covers the list; each network shows its band (flashed)
 - `firmware/latest-ui/latest-ui.ino`:

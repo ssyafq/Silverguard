@@ -1,6 +1,10 @@
 // SilverGuard "latest-ui" 2.0: esp32W-models-upgraded 1.2 with the screens of the Figma storyboard
 // ("Fall detection watch", UI storyboard Concept V2).
 //
+//   - 2026-12-11: FALL ALARMS NOW COME FROM V2 (FALL_ALARM_V2 1): XGBoost stage 2 + XGBoost confirmation 3.0 s
+//          after the spike (fall_v2.h). The forest + 20-degree pipeline still runs in shadow and prints its verdict
+//          ("[forest shadow]"; "# EVENT FALL/REJECTED" in RAW_STREAM). Switched before the planned check on our
+//          own recordings (see the 1.0 note below), so compare the two in the recordings. FALL_ALARM_V2 0 = back to the forest raising alarms.
 //   - 2.1 (this sketch): black background with mint (#D4F4DC) buttons, Roboto text, page dots instead of the
 //          Quick Help / Settings box on the home screen, Call caregiver removed (Quick Help = Send help alert).
 //   - 2.0: new UI, everything else as in esp32W-models-upgraded 1.2 (both fall pipelines, the
@@ -139,8 +143,15 @@
 #define TIME_ZONE     "SGT-8"  // POSIX time zone for the clock: Singapore / Malaysia, UTC+8, no daylight saving
 #define CAL_VOICE     1    // 1 = the speaker tells the user each calibration step ("Stand the watch on its left
                             //     edge" ...). 0 = beeps only. Phrases: make_voice_prompts.py -> voice_prompts.h
-#define FALL_V2_SHADOW 1    // 1 = run the upgraded fall pipeline (fall_v2.h) alongside today's and print its verdict
-                            //     ("V2 ..."); today's pipeline still raises the alarms. 0 = today's pipeline only.
+#define FALL_V2_SHADOW 1    // 1 = build the upgraded fall pipeline (fall_v2.h, XGBoost + XGBoost) and print its verdict
+                            //     ("V2 ..."). 0 = the forest pipeline only.
+#define FALL_ALARM_V2  1    // 1 = V2 (XGBoost stage 2 + XGBoost confirmation) RAISES THE ALARMS; the forest + 20-degree
+                            //     pipeline keeps running in shadow and prints its verdict ("[forest shadow]", and
+                            //     "# EVENT FALL/REJECTED" in RAW_STREAM, so the recorder still compares the two).
+                            //     0 = the forest pipeline raises the alarms (V2 in shadow, as before 2026-12-11).
+#if FALL_ALARM_V2 && !FALL_V2_SHADOW
+  #error "FALL_ALARM_V2 needs FALL_V2_SHADOW 1 (the V2 pipeline must be built to raise alarms)"
+#endif
 
 #if SELF_TEST
   #include "test_vectors.h"
@@ -157,6 +168,7 @@
   #include <Arduino_GFX_Library.h>
   #include "ui_fonts.h"     // latest-ui: anti-aliased fonts (make_fonts.py) + their renderer (ui_text.h)
   #include "ui_lang.h"      // the words in English, Chinese, Malay and Tamil (ui_strings.py -> make_fonts.py)
+  #include <esp_wifi.h>      // radio settings (bandwidth, transmit power) for wifiRadioTune
   #define HAS_ARDUINO_GFX 1
 #else
   #error "latest-ui is the screen UI: it needs ENABLE_SCREEN 1 and GFX Library for Arduino"
@@ -325,15 +337,18 @@ float    pend_score    = 0, pend_peak = 0;
 float    pend_min_g    = 0;          // lowest |a| in the 1 s before the spike (stage 4)
 
 #if FALL_V2_SHADOW
-// ---- upgraded pipeline (fall_v2.h), shadow mode ----
+// ---- upgraded pipeline (fall_v2.h): raises the alarms if FALL_ALARM_V2, else shadow mode ----
 float    gxh[VEC_RING], gyh[VEC_RING], gzh[VEC_RING];  // gyro history (deg/s, model axes, bias removed)
 bool     v2_pending    = false;      // a V2 candidate waiting for 3.0 s of after-spike data
 uint32_t v2_impact     = 0;          // seq of its spike
 uint32_t v2_index      = 0;          // sample_index of its spike
 float    v2_score      = 0;          // its stage 2 score
+float    v2_peak       = 0;          // its peak |a| (g, axes clipped to +-4 g)
+float    v2_min_g      = 99.0f;      // lowest |a| in the 1 s before its spike (logged with the alarm, like the forest's)
 uint32_t v2_lockout    = 0;          // sample_index before which no new V2 candidate (5 s, like today's)
 uint32_t n_v2_cand     = 0, n_v2_fall = 0, n_v2_no = 0;
-bool     v1_alarm_waiting = false;   // today's pipeline confirmed this spike: alarm once V2 has its verdict
+uint32_t n_forest_fall = 0;          // FALL_ALARM_V2: falls the forest pipeline would have alarmed (shadow)
+bool     v1_alarm_waiting = false;   // forest raises alarms (FALL_ALARM_V2 0): it confirmed this spike, alarm once V2 has its verdict
 float    v1_wait_turn  = -1.0f;
 int8_t   gyro_sign     = 0;          // this watch's gyro rotation sign, measured at calibration (0 = not yet)
 void fv2Step(uint32_t newest);
@@ -344,7 +359,7 @@ uint32_t gs_last_us = 0;
 int      gs_votes_pos = 0, gs_votes_neg = 0;
 void gsPoll();
 #endif
-void raiseFallAlarm(float turn);
+void raiseFallAlarm(float score, float peak, float turn, float min_g);
 
 const char* ALERT_TEXT = "ALERT ALERT ALERT ALERT ALERT ALERT ALERT FALL DETECTEDDD!!!";
 const char* ACTIVITY_NAME[2] = {"Still", "Moving"};   // HAR classes: 0 = still, 1 = moving
@@ -934,7 +949,7 @@ const uint16_t C_MINT = RGB565(212, 244, 220), C_RED_SOFT = RGB565(253, 220, 220
                C_LINE = RGB565(40, 42, 46);
 const uint16_t C_T_GREEN = RGB565(111, 214, 138), C_T_RED = RGB565(240, 123, 123), C_T_BLUE = RGB565(143, 180, 245),
                C_T_AMBER = RGB565(233, 180, 76);                                   // coloured text on black
-const int WIFI_WEAK_RSSI = -70;                     // dBm: below this the Wi-Fi icon is yellow
+const int WIFI_WEAK_RSSI = -80;                     // dBm: below this the Wi-Fi icon is yellow (ESP32 holds a link to ~-85)
 const uint16_t C_ALERT = RGB565(255, 50, 50), C_BATT = RGB565(76, 218, 50);   // fall title, battery fill
 const uint16_t C_RED = RGB565(240, 123, 123);                                        // strong red buttons (black text)
 const uint16_t C_GREEN_DARK = RGB565(27, 122, 58), C_RED_DARK = RGB565(179, 38, 30); // on mint / soft red
@@ -1765,12 +1780,21 @@ void uiShowWifiDone() {
 }
 
 // ---- starting and stopping ----
+// Full transmit power (19.5 dBm; the library does not promise it) and a 20 MHz channel: a narrow channel is harder
+// to disturb and needs a weaker signal to hold, and the watch sends little data, so it loses no speed it needs.
+// Called after every WiFi.mode(): a mode change can reset these.
+void wifiRadioTune() {
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);
+  esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
+}
+
 void wifiSetupStop() {
   if (!ws_portal) return;
   ws_web.stop();
   ws_dns.stop();
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
+  wifiRadioTune();
   ws_portal = false;
   ws_state = 0;
   ws_pick = -1;
@@ -1808,6 +1832,7 @@ void wifiStartPortal(int i) {
   WiFi.macAddress(mac);
   snprintf(ws_ap, sizeof(ws_ap), "SilverGuard-%02X%02X", mac[4], mac[5]);
   WiFi.mode(WIFI_AP_STA);
+  wifiRadioTune();
   // Address + DNS first, then start the hotspot once, fully set up (reconfiguring a running hotspot restarts its
   // DHCP, and a phone joining at that moment gets "Unable to join"). Phones must use the watch as their DNS
   // server, or their "is there a sign-in page?" check never reaches us.
@@ -2163,21 +2188,33 @@ void printHeader() {
                 AXES_DONE ? "measured" : "PLACEHOLDER (30 s activity levels not trustworthy until Stage 7 is done)",
                 MODEL_SIGN[0] < 0 ? '-' : '+', 'x' + MODEL_FROM[0], MODEL_SIGN[1] < 0 ? '-' : '+', 'x' + MODEL_FROM[1],
                 MODEL_SIGN[2] < 0 ? '-' : '+', 'x' + MODEL_FROM[2], MIRROR ? 1 : 0);
-  Out.printf("# models: HAR forest (still=0/moving=1, %d samples), fall = peak > %.1f g then accel-only forest score >= %.3f (%d samples, %d features)\n",
-                HAR_WIN, FALL_TRIGGER_G, FALL_PROBA_THRESHOLD, FALL_WIN, FALL_N_FEATURES);
+#if FALL_ALARM_V2
+  Out.printf("# fall alarms: V2 = peak > %.1f g -> XGBoost stage 2 -> XGBoost confirmation 3.0 s after the spike (see the V2 lines below)\n",
+                FALL_TRIGGER_G);
+  Out.printf("# forest pipeline (SHADOW, prints only, no alarms): peak > %.1f g then accel-only forest score >= %.3f (%d samples, %d features)\n",
+                FALL_TRIGGER_G, FALL_PROBA_THRESHOLD, FALL_WIN, FALL_N_FEATURES);
+  Out.printf("# forest shadow confirm: its candidate counts as a fall if the wrist turns > %.0f deg (before vs 1-2.5 s after the spike)\n",
+                CONFIRM_MIN_TURN_DEG);
+#else
+  Out.printf("# fall alarms: peak > %.1f g then accel-only forest score >= %.3f (%d samples, %d features)\n",
+                FALL_TRIGGER_G, FALL_PROBA_THRESHOLD, FALL_WIN, FALL_N_FEATURES);
   Out.printf("# confirm: a fall candidate only alarms if the wrist turns > %.0f deg (before vs 1-2.5 s after the spike)\n",
                 CONFIRM_MIN_TURN_DEG);
-  Out.println("# result columns: # result,sample_index,har,peak_g,fall_score,fall   (fall_score -1 = trigger not fired; fall = candidate)");
+#endif
+  Out.printf("# activity (still/moving): HAR forest (still=0/moving=1, %d samples)\n", HAR_WIN);
+  Out.println("# result columns: # result,sample_index,har,peak_g,fall_score,fall   (forest pipeline; fall_score -1 = trigger not fired; fall = candidate)");
   if (FALL_STAGE4)
-    Out.printf("# confirm: also rejected if, in the 1 s before the spike, |a| stayed > %.2f g (no fall; FALL_STAGE4=1)\n", NO_DIP_ABOVE_G);
+    Out.printf("# forest confirm: also rejected if, in the 1 s before the spike, |a| stayed > %.2f g (no fall; FALL_STAGE4=1)\n", NO_DIP_ABOVE_G);
   else
-    Out.println("# confirm: no 'falling motion' stage (FALL_STAGE4=0)");
+    Out.println("# forest confirm: no 'falling motion' stage (FALL_STAGE4=0)");
   Out.printf("# lockout: %s\n", LOCKOUT_CONFIRMED_ONLY ? "released after a rejected candidate's spike leaves the window"
                                                        : "5 s from every candidate (as tested)");
   Out.println("# event lines: # EVENT FALL / # EVENT REJECTED,impact_sample_index,score,peak_g=..,turn_deg=..,min_g_before=..");
 #if FALL_V2_SHADOW
-  Out.printf("# V2 shadow pipeline: ON (prints only; today's pipeline raises the alarms). Stage 2 XGBoost %d nodes, "
+  Out.printf("# V2 pipeline: ON, %s. Stage 2 XGBoost %d nodes, "
              "score >= %.4f; confirmation XGBoost %d nodes, score >= %.4f, 3.0 s after the spike\n",
+             FALL_ALARM_V2 ? "RAISES THE ALARMS (forest + turn pipeline in shadow: EVENT lines = its verdict)"
+                           : "shadow (prints only; the forest pipeline raises the alarms)",
              FV2_S2_N_NODES, FV2_S2_THRESHOLD, FV2_CF_N_NODES, FV2_CF_THRESHOLD);
   Out.printf("# V2 gyro sign: %s\n", gyro_sign > 0 ? "+1 (measured at calibration)" : gyro_sign < 0 ? "-1 (measured at calibration)"
              : "NOT MEASURED - run the calibration (hold BOOT 3 s); until then V2 runs without the descent features");
@@ -2505,8 +2542,14 @@ void runModels() {
 }
 
 #if FALL_V2_SHADOW
-// ---------------- V2 shadow pipeline (fall_v2.h) ----------------
-uint32_t v1_last_index = 0xFFFFFFFF;   // today's last decided spike, for comparing on the V2 line
+// ---------------- V2 pipeline (fall_v2.h): XGBoost + XGBoost ----------------
+// FALL_ALARM_V2 1: its verdict raises the alarm. 0: shadow mode, prints only.
+#if FALL_ALARM_V2
+  #define V2_TAG "[V2]"
+#else
+  #define V2_TAG "[V2 shadow]"
+#endif
+uint32_t v1_last_index = 0xFFFFFFFF;   // the forest pipeline's last decided spike, for comparing on the V2 line
 bool     v1_last_alarm = false;
 
 // Every 0.5 s, on the same 2.5 s window: stage 1 and stage 2 of V2 (each axis clipped to +-4 g, as in training).
@@ -2530,22 +2573,33 @@ void fv2Step(uint32_t newest) {
   v2_impact  = seq - FALL_WIN + ip;
   v2_index   = newest - (FALL_WIN - 1) + ip;
   v2_score   = p;
+  v2_peak    = cam[ip];
   v2_lockout = newest + LOCKOUT_SAMPLES;
+  v2_min_g   = 99.0f;                                       // lowest |a| in the 1 s before the spike (for the logs)
+  for (int i = ip - 50; i < ip; i++) {
+    if (i < 0) continue;
+    if (cam[i] < v2_min_g) v2_min_g = cam[i];
+  }
   n_v2_cand++;
 #if !RAW_STREAM
-  Out.printf("             [V2 shadow] candidate: stage 2 score %.2f (needs %.2f), deciding 3.0 s after the spike...\n",
+  Out.printf("             " V2_TAG " candidate: stage 2 score %.2f (needs %.2f), deciding 3.0 s after the spike...\n",
              p, FV2_S2_THRESHOLD);
 #endif
 }
 
-// After every sample: 3.0 s after a V2 candidate's spike, the confirmation model decides. Prints the verdict only;
-// today's pipeline raises the alarms. Releases today's alarm if it was waiting for this verdict.
+// After every sample: 3.0 s after a V2 candidate's spike, the confirmation model decides.
+// FALL_ALARM_V2 1: a FALL verdict raises the alarm; a data gap before the verdict also alarms (missing a fall is
+// worse than a false alarm, the same rule as the forest pipeline). 0: prints the verdict only and releases the
+// forest's alarm if it was waiting for this verdict.
 void fv2Confirm(bool data_ok) {
   if (!v2_pending) return;
   if (data_ok && seq < v2_impact + FV2_POST) return;       // after-spike data not complete yet
   v2_pending = false;
   if (!data_ok) {
     Out.printf("# V2 UNDECIDED,%lu,%.3f (data gap)\n", v2_index, v2_score);
+#if FALL_ALARM_V2
+    raiseFallAlarm(v2_score, v2_peak, -1.0f, v2_min_g);    // turn -1 = could not check: alarm to be safe
+#endif
   } else {
     static float A[FV2_LEN][3], Gy[FV2_LEN][3];
     int first = v2_impact >= FV2_PRE ? 0 : FV2_PRE - (int)v2_impact;   // less history since the last gap
@@ -2571,17 +2625,22 @@ void fv2Confirm(bool data_ok) {
                fall ? "FALL" : "NOT", v2_index, v2_score, p, phys[0], phys[1], phys[2], phys[3], phys[4], phys[5],
                phys[6], gyro_sign, today);
 #else
-    Out.printf("             [V2 shadow] %s (confirmation %.3f, needs %.3f) | today's pipeline: %s\n",
+    Out.printf("             " V2_TAG " %s (confirmation %.3f, needs %.3f) | forest pipeline: %s\n",
                fall ? "FALL" : "not a fall", p, FV2_CF_THRESHOLD, today);
-    Out.printf("             [V2 shadow] after: |a| spread %.3f g, moving %.0f%% | impact %.2f m/s | "
+    Out.printf("             " V2_TAG " after: |a| spread %.3f g, moving %.0f%% | impact %.2f m/s | "
                "down %.2f m/s over %.2f m%s | turned %.0f deg\n",
                phys[0], 100 * phys[1], phys[2], phys[3], phys[4], gyro_sign ? "" : " (gyro sign not measured)", phys[6]);
 #endif
+#if FALL_ALARM_V2
+    if (fall) raiseFallAlarm(v2_score, v2_peak, phys[6], v2_min_g);
+#endif
   }
-  if (v1_alarm_waiting) {                                   // today's alarm waited for this verdict: raise it now
+#if !FALL_ALARM_V2
+  if (v1_alarm_waiting) {                                   // the forest's alarm waited for this verdict: raise it now
     v1_alarm_waiting = false;
-    raiseFallAlarm(v1_wait_turn);
+    raiseFallAlarm(pend_score, pend_peak, v1_wait_turn, pend_min_g);
   }
+#endif
 }
 #endif
 
@@ -2638,19 +2697,35 @@ void confirmPending(bool data_ok) {
     return;
   }
 
+#if RAW_STREAM
+  // the forest pipeline's verdict (the recorder reads EVENT lines as the forest's, V2 EVENT lines as V2's)
+  Out.printf("# EVENT FALL,%lu,%.3f,peak_g=%.2f,turn_deg=%.1f,min_g_before=%.2f\n",
+                pend_index, pend_score, pend_peak, turn, pend_min_g);
+#endif
+#if FALL_ALARM_V2
+  // shadow only: V2 decides 0.5 s later and raises the alarm if it agrees
+  n_forest_fall++;
+#if !RAW_STREAM
+  Out.printf("             [forest shadow] FALL (score %.2f, wrist turned %.0f deg) - no alarm from this pipeline; V2 decides\n",
+             pend_score, turn);
+#endif
+#else
 #if FALL_V2_SHADOW
   // The check-in stops sampling, so if V2 is looking at the same spike, give it its last 0.5 s first.
-  // The alarm itself is today's decision and always goes ahead.
+  // The alarm itself is the forest's decision and always goes ahead.
   if (data_ok && v2_pending && (int32_t)(v2_index - pend_index) <= 100 && (int32_t)(pend_index - v2_index) <= 100) {
     v1_alarm_waiting = true;
     v1_wait_turn = turn;
     return;
   }
 #endif
-  raiseFallAlarm(turn);
+  raiseFallAlarm(pend_score, pend_peak, turn, pend_min_g);
+#endif
 }
 
-// Today's pipeline confirmed a fall (pend_* describe it): count it, send it, and start the check-in.
+// A confirmed fall (from V2 if FALL_ALARM_V2, else from the forest pipeline): count it, send it, start the check-in.
+// score = the stage 2 score (V2: XGBoost, forest: vote fraction), peak = |a| at the spike, turn = wrist turn
+// (-1 = could not check), min_g = lowest |a| in the 1 s before the spike.
 // ---------------- CLOUD VOICE: the voice check-in on the Cloud Run voice server (1.2) ----------------
 // Same HTTP exchange as Melv's ESP32-C3 prototype (Melv-Codes/ESP32-SpeakerWiFiVer), on this watch's ES8311 speaker
 // and ES7210 mic. Everything here runs on the main loop while the fall alert is showing (sampling is paused then),
@@ -2865,6 +2940,49 @@ bool cvPlayPrompt(const char* name, uint32_t waitMs, int& tap) {
 
 // POST /checkin, streaming the mic while it records (the server gets the audio as it is spoken).
 // false = connection problem or a tap (closing early tells the server to drop this check-in).
+// ---- the microphone records in its own task, so a slow network never stalls it ----
+// Before, one loop read 8 ms of mic then sent it: when Wi-Fi was slow the send waited, the timer stopped (often at
+// 2 s) and the mic audio of that wait was lost. Now a task on core 0 (free: the cloud stream is held during the
+// check-in) fills a ring buffer in real time, and the upload sends from it as fast as the network allows.
+struct CvRec {
+  int16_t* buf; uint32_t cap, total;
+  volatile uint32_t wr, rd;                         // samples recorded / sent (only ever grow)
+  volatile bool stop, quit, done;                   // stop: I'm done talking (rest is silence); quit: tap, give up
+  volatile uint32_t waits;                          // times the ring was full (the network fell > cap behind)
+};
+CvRec cv_rec;
+
+void cvRecTask(void*) {
+  const uint32_t CH = 128;
+  int16_t stereo[CH * 2];
+  if (audio_ok) for (int i = 0; i < 12; i++) i2s.readBytes((char*)stereo, sizeof(stereo));   // drop ~0.1 s of old mic data
+  while (!cv_rec.quit && cv_rec.wr < cv_rec.total) {
+    uint32_t n = min<uint32_t>(CH, cv_rec.total - cv_rec.wr);
+    size_t frames = (audio_ok && !cv_rec.stop) ? i2s.readBytes((char*)stereo, n * 2 * sizeof(int16_t)) / 4 : 0;
+    if (cv_rec.wr + n - cv_rec.rd > cv_rec.cap) {   // full: wait for the upload rather than overwrite unsent audio
+      cv_rec.waits++;
+      while (!cv_rec.quit && cv_rec.wr + n - cv_rec.rd > cv_rec.cap) vTaskDelay(1);
+    }
+    uint32_t w = cv_rec.wr;
+    for (uint32_t i = 0; i < n; i++)                // the mic is on one slot
+      cv_rec.buf[(w + i) % cv_rec.cap] = i < frames ? (stereo[2 * i] != 0 ? stereo[2 * i] : stereo[2 * i + 1]) : 0;
+    cv_rec.wr = w + n;
+  }
+  cv_rec.done = true;
+  vTaskDelete(nullptr);
+}
+
+void cvRecEnd() {                                   // stop the task and free the buffer
+  cv_rec.quit = true;
+  uint32_t t0 = millis();
+  while (!cv_rec.done && millis() - t0 < 1000) delay(2);
+  if (cv_rec.done) free(cv_rec.buf);                // (if it never ended, leak the buffer rather than free it under it)
+  cv_rec.buf = nullptr;
+}
+
+bool cvUploadMicInline(WiFiClientSecure& c, uint32_t total, int& tap);
+
+// POST /checkin: the mic is recorded by cvRecTask and streamed from its buffer as it fills.
 bool cvUploadMic(WiFiClientSecure& c, int attempt, int& tap) {
   uint32_t total = AUDIO_RATE * CV_RECORD_S;
   // lang: speech recognition listens for this language only (no detection step) and the reply is spoken in it
@@ -2872,6 +2990,62 @@ bool cvUploadMic(WiFiClientSecure& c, int attempt, int& tap) {
            "Content-Type: application/octet-stream\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n",
            STREAM_DEVICE_ID, attempt, pend_score, cv_event_id, LANG_CODES[ui_lang], VOICE_HOST,
            (unsigned long)(total * sizeof(int16_t)));
+  // The whole 7 s (224 KB) in PSRAM; without PSRAM, as much normal RAM as allows, leaving room for Wi-Fi and TLS.
+  cv_rec = CvRec{};
+  uint32_t cap = 0;
+  if (psramFound()) {
+    cap = total;
+    cv_rec.buf = (int16_t*)ps_malloc(cap * sizeof(int16_t));
+  }
+  if (!cv_rec.buf) {
+    int32_t room = ((int32_t)ESP.getMaxAllocHeap() - 48 * 1024) / (int32_t)sizeof(int16_t);
+    cap = (uint32_t)constrain(room, 0, (int32_t)total);
+    cv_rec.buf = cap >= 8192 ? (int16_t*)malloc(cap * sizeof(int16_t)) : nullptr;   // at least ~0.5 s, or the old way
+  }
+  if (cv_rec.buf) {
+    cv_rec.cap = cap; cv_rec.total = total;
+    if (xTaskCreatePinnedToCore(cvRecTask, "cvrec", 4096, nullptr, 3, nullptr, 0) != pdPASS) {
+      free(cv_rec.buf); cv_rec.buf = nullptr;
+    }
+  }
+  if (!cv_rec.buf) {
+    Out.printf("# voice: no memory for a recording buffer (largest block %u): recording and sending in step\n",
+               (unsigned)ESP.getMaxAllocHeap());
+    return cvUploadMicInline(c, total, tap);
+  }
+  uint32_t t0 = millis(), lag_max = 0, last_ui = 0;
+  int shown = -1;
+  while (cv_rec.rd < total) {
+    if (millis() - last_ui >= 100) {                // every 0.1 s: dots, taps, timer (it follows the recording)
+      last_ui = millis();
+      uiAnimTick();
+      int t = cv_rec.stop ? CV_NO_TAP : cvTap();
+      if (t == CV_TAP_STOP) { cv_rec.stop = true; Out.println("# voice: Stop & submit"); }
+      else if (t != CV_NO_TAP) { tap = t; cvRecEnd(); return false; }
+      int sec = (int)(cv_rec.wr / AUDIO_RATE);
+      if (!cv_rec.stop && sec != shown) { shown = sec; uiListenTimer(sec, CV_RECORD_S); }
+    }
+    uint32_t rd = cv_rec.rd, avail = cv_rec.wr - rd;
+    if (avail == 0) { delay(2); continue; }
+    lag_max = max(lag_max, avail);
+    uint32_t at = rd % cv_rec.cap;
+    uint32_t n = min(min(avail, cv_rec.cap - at), (uint32_t)1024);   // contiguous, at most 2 KB per write
+    if (c.write((const uint8_t*)(cv_rec.buf + at), n * sizeof(int16_t)) != n * sizeof(int16_t)) {
+      Out.println("# voice: upload failed (connection dropped)");
+      cvRecEnd();
+      return false;
+    }
+    cv_rec.rd = rd + n;
+  }
+  Out.printf("# voice: sent %.1f s of audio in %.1f s; the upload fell up to %.2f s behind (buffer %.1f s, full %lu times)\n",
+             total / (float)AUDIO_RATE, (millis() - t0) / 1000.0f, lag_max / (float)AUDIO_RATE,
+             cv_rec.cap / (float)AUDIO_RATE, (unsigned long)cv_rec.waits);
+  cvRecEnd();
+  return true;
+}
+
+// The old way (no memory for a buffer): read 8 ms of mic, send it, repeat. A slow send stalls the mic.
+bool cvUploadMicInline(WiFiClientSecure& c, uint32_t total, int& tap) {
   const size_t CHUNK = 128;
   int16_t stereo[CHUNK * 2], mono[CHUNK];
   if (audio_ok) for (int i = 0; i < 12; i++) i2s.readBytes((char*)stereo, sizeof(stereo));   // drop ~0.1 s of old mic data
@@ -2918,8 +3092,8 @@ int cloudCheckIn() {
 int cloudCheckInSteps() {
   int tap = CV_NO_TAP;
   uint32_t t0 = millis();
-  Out.printf("# voice: cloud check-in with %s (free heap %u, largest block %u)\n", VOICE_HOST,
-             (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  Out.printf("# voice: cloud check-in with %s (free heap %u, largest block %u, PSRAM free %u)\n", VOICE_HOST,
+             (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap(), (unsigned)ESP.getFreePsram());
   uiFallLine3("Connecting...");
   if (!cvPlayPrompt("question", CV_FIRST_WAIT_MS, tap)) return tap ? cvTapResult(tap) : CV_RES_FAILED;
   Out.printf("# voice: question played (%.1f s)\n", (millis() - t0) / 1000.0f);
@@ -2971,7 +3145,7 @@ int cvSendAlertSteps(const char* reason) {
   int tap0 = CV_NO_TAP;
   if (!cvConnect(c, &tap0, false)) return tap0 == CV_TAP_OK ? -1 : 0;
   c.printf("POST /alert?device_id=%s&reason=%s&score=%.2f&event_id=%s HTTP/1.1\r\nHost: %s\r\nContent-Length: 0\r\n"
-           "Connection: close\r\n\r\n", STREAM_DEVICE_ID, reason, cv_manual ? 0.0f : pend_score,
+           "Connection: close\r\n\r\n", STREAM_DEVICE_ID, reason, cv_manual ? 0.0f : last_fall_score,
            cv_manual ? "" : cv_event_id, VOICE_HOST);
   int tap = CV_NO_TAP;
   int status = 0; int32_t len; char result[16], nx[16];
@@ -2984,27 +3158,24 @@ int cvSendAlertSteps(const char* reason) {
 }
 #endif  // HAS_CLOUD_VOICE
 
-void raiseFallAlarm(float turn) {
+void raiseFallAlarm(float score, float peak, float turn, float min_g) {
   falls++;
 #if HAS_CLOUD
-  sgstream::sendFall(pend_score, pend_peak, turn, cv_event_id);   // CLOUD: confirmed fall goes online at once (queued if offline)
+  sgstream::sendFall(score, peak, turn, cv_event_id);   // CLOUD: confirmed fall goes online at once (queued if offline)
 #endif
   last_fall_ms = millis();
-  last_fall_score = pend_score;
+  last_fall_score = score;                             // this alarm's score (the check-in's messages use it too)
   fall_in_window = true;                              // the dashboard's timeline marks this 30 s with '!'
-#if RAW_STREAM
-  Out.printf("# EVENT FALL,%lu,%.3f,peak_g=%.2f,turn_deg=%.1f,min_g_before=%.2f\n",
-                pend_index, pend_score, pend_peak, turn, pend_min_g);
-#endif
+  // RAW_STREAM: the decision's own line is already out ("# EVENT FALL" = forest, "# V2 EVENT FALL" = V2)
 #if HAS_CLOUD_VOICE
   Out.println("# voice: cloud check-in for this fall (the laptop bridge only watches)");   // before the fall line
 #endif
   Out.println(ALERT_TEXT);
   if (turn < 0) Out.println("(could not check the wrist position: data gap, alarming to be safe)");
-  else Out.printf("Fall score %.2f, peak %.2f g, wrist turned %.0f deg, lowest %.2f g in the 1 s before the impact.\n",
-                     pend_score, pend_peak, turn, pend_min_g);
+  else Out.printf("%s fall: score %.2f, peak %.2f g, wrist turned %.0f deg, lowest %.2f g in the 1 s before the impact.\n",
+                     FALL_ALARM_V2 ? "V2 (XGBoost + XGBoost)" : "Forest", score, peak, turn, min_g);
 
-  sendEventToApp("fall", pend_score);
+  sendEventToApp("fall", score);
   playFallAlertTone();                                  // same alert tone as the USB prototype
 
 #if HALT_ON_FALL
@@ -3038,7 +3209,7 @@ void runCloudCheckIn() {
     case CV_RES_ALERTED:                               // the server already sent the Telegram alert
       help_sent = true;
       Out.println("# voice: the server alerted the caregiver (help or no reply)");
-      sendEventToApp("fall", pend_score, "help");
+      sendEventToApp("fall", last_fall_score, "help");
       uiShowHelp();
       uiHelpStatus("Caregiver notified", C_T_GREEN);
       break;
@@ -3065,11 +3236,12 @@ void resumeFromAlarm(const char* reason, bool by_user) {
     user_ok_cancel  = true;                            // stays until the laptop sends 'r' (or the next fall)
     Out.println("# I'M OK on the watch: the voice check-in stops (no alert)");
   }
-  sendEventToApp("still", pend_score, "ok");
+  sendEventToApp("still", last_fall_score, "ok");
   alarm_active = false;
   help_sent    = false;
   ring_filled  = 0;                                     // start fresh windows: the old ones contain the fall
   seq          = 0;
+  pending      = false;                                 // seq restarts: a forest candidate (shadow, if V2 alarmed) is stale
 #if FALL_V2_SHADOW
   v2_pending   = false;
 #endif
@@ -3088,7 +3260,7 @@ void escalateHelp(const char* reason) {
   if (help_sent) return;
   help_sent = true;
   Out.printf("# ESCALATING FALL ALERT (%s) -> notifying caregiver!\n", reason);
-  sendEventToApp("fall", pend_score, "help");
+  sendEventToApp("fall", last_fall_score, "help");
   if (ui_screen != SCR_HELP) uiShowHelp();
   uiHelpStatus("Sending now", C_T_AMBER);
 #if HAS_CLOUD_VOICE
@@ -3268,7 +3440,10 @@ bool captureStill(float mean[3], uint32_t timeout_ms) {
 void resumeSampling() {                                // after any pause in sampling
 #if FALL_V2_SHADOW
   v2_pending = false;
-  if (v1_alarm_waiting) { v1_alarm_waiting = false; raiseFallAlarm(v1_wait_turn); }   // never lose an alarm
+  if (v1_alarm_waiting) {                              // forest alarm waiting for V2 (FALL_ALARM_V2 0): never lose it
+    v1_alarm_waiting = false;
+    raiseFallAlarm(pend_score, pend_peak, v1_wait_turn, pend_min_g);
+  }
 #endif
   ring_filled = 0; seq = 0; since_result = 0; act_n = 0; pending = false;
   last_har = -1;
@@ -3423,6 +3598,7 @@ void setup() {
   // Wi-Fi: saved networks only (set up on the watch: Settings > Wi-Fi), no wifi_config.h any more
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);                 // no modem sleep: audio chunks arrive without stalls
+  wifiRadioTune();
   WiFi.setAutoReconnect(false);         // wifiAutoTick picks the strongest saved network instead
   wifiBootConnect();
   if (MDNS.begin("espwatch")) MDNS.addService("silverguard", "tcp", TCP_PORT);
@@ -3708,14 +3884,24 @@ void loop() {
                   sent, dropped, read_errors, falls, max_model_us, act_windows, act_skipped, act_max_us / 1000.0f,
                   readBatteryPercent());
 #if FALL_V2_SHADOW
-    Out.printf("# status_v2: candidates=%lu falls=%lu not_falls=%lu gyro_sign=%d (today's pipeline: falls=%lu)\n",
-               (unsigned long)n_v2_cand, (unsigned long)n_v2_fall, (unsigned long)n_v2_no, gyro_sign, (unsigned long)falls);
+    Out.printf("# status_v2: candidates=%lu falls=%lu not_falls=%lu gyro_sign=%d alarms_from=%s forest_falls=%lu\n",
+               (unsigned long)n_v2_cand, (unsigned long)n_v2_fall, (unsigned long)n_v2_no, gyro_sign,
+               FALL_ALARM_V2 ? "v2" : "forest",
+               (unsigned long)(FALL_ALARM_V2 ? n_forest_fall : falls));
 #endif
 #if HAS_CLOUD
-    Out.printf("# cloud: posted=%lu failed=%lu dropped=%lu waiting=%u wifi=%s\n",
-               (unsigned long)sgstream::sent_ok, (unsigned long)sgstream::send_fail,
-               (unsigned long)sgstream::dropped, (unsigned)uxQueueMessagesWaiting(sgstream::q),
-               WiFi.status() == WL_CONNECTED ? "up" : "down");
+    if (WiFi.status() == WL_CONNECTED) {
+      int8_t txq = 0;
+      esp_wifi_get_max_tx_power(&txq);                 // quarter-dBm units
+      Out.printf("# cloud: posted=%lu failed=%lu dropped=%lu waiting=%u wifi=up rssi=%d dBm ch=%d tx=%.1f dBm\n",
+                 (unsigned long)sgstream::sent_ok, (unsigned long)sgstream::send_fail,
+                 (unsigned long)sgstream::dropped, (unsigned)uxQueueMessagesWaiting(sgstream::q),
+                 (int)WiFi.RSSI(), (int)WiFi.channel(), txq / 4.0f);
+    } else {
+      Out.printf("# cloud: posted=%lu failed=%lu dropped=%lu waiting=%u wifi=down\n",
+                 (unsigned long)sgstream::sent_ok, (unsigned long)sgstream::send_fail,
+                 (unsigned long)sgstream::dropped, (unsigned)uxQueueMessagesWaiting(sgstream::q));
+    }
 #endif
   }
   screenTick();                                    // battery: dim, then switch off, the screen when left alone
