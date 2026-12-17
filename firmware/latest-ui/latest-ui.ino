@@ -1,7 +1,14 @@
 // SilverGuard "latest-ui" 2.0: esp32W-models-upgraded 1.2 with the screens of the Figma storyboard
 // ("Fall detection watch", UI storyboard Concept V2).
 //
-//   - 2026-12-11: FALL ALARMS NOW COME FROM V2 (FALL_ALARM_V2 1): XGBoost stage 2 + XGBoost confirmation 3.0 s
+//   - 2026-12-17: FALL ALARMS NOW COME FROM C3 (FALL_ALARM_C3 1, fall_c3.h), Neon Swarm's two-tier pipeline: C3's own
+//          XGBoost stage 2, then 5 s after the spike model A alarms if it is sure and the wrist is dead still, otherwise
+//          8 s after it models B + C (accel + gyro) alarm if the wrist stayed still (no walking rhythm, no turn).
+//          A hard fall-like impact followed by movement is logged as "recovered_fall" (no alarm). V2 and the forest
+//          pipeline keep running in shadow and print their verdicts. Settings frozen from neon swarm/03 notebook;
+//          models from "neon swarm/export_c3.py". The history ring grew from 256 to 768 samples for the 13 s slice.
+//          FALL_ALARM_C3 0 = back to V2 raising the alarms.
+//   - 2026-12-11: FALL ALARMS FROM V2 (FALL_ALARM_V2 1): XGBoost stage 2 + XGBoost confirmation 3.0 s
 //          after the spike (fall_v2.h). The forest + 20-degree pipeline still runs in shadow and prints its verdict
 //          ("[forest shadow]"; "# EVENT FALL/REJECTED" in RAW_STREAM). Switched before the planned check on our
 //          own recordings (see the 1.0 note below), so compare the two in the recordings. FALL_ALARM_V2 0 = back to the forest raising alarms.
@@ -149,9 +156,17 @@
                             //     pipeline keeps running in shadow and prints its verdict ("[forest shadow]", and
                             //     "# EVENT FALL/REJECTED" in RAW_STREAM, so the recorder still compares the two).
                             //     0 = the forest pipeline raises the alarms (V2 in shadow, as before 2026-12-11).
+#define FALL_ALARM_C3  1    // 1 = C3 (Neon Swarm: XGBoost stage 2, then model A 5 s after the spike and models B + C 8 s after it,
+                            //     each with a stillness check) RAISES THE ALARMS (fall_c3.h). V2 and the forest pipeline
+                            //     then both run in shadow and print their verdicts. 0 = FALL_ALARM_V2 decides as before.
 #if FALL_ALARM_V2 && !FALL_V2_SHADOW
   #error "FALL_ALARM_V2 needs FALL_V2_SHADOW 1 (the V2 pipeline must be built to raise alarms)"
 #endif
+#if FALL_ALARM_C3 && !FALL_V2_SHADOW
+  #error "FALL_ALARM_C3 needs FALL_V2_SHADOW 1 (C3 uses V2's gyro history and gyro sign)"
+#endif
+#define V2_RAISES_ALARMS     (FALL_ALARM_V2 && !FALL_ALARM_C3)
+#define FOREST_RAISES_ALARMS (!FALL_ALARM_V2 && !FALL_ALARM_C3)
 
 #if SELF_TEST
   #include "test_vectors.h"
@@ -159,6 +174,9 @@
 #endif
 #if FALL_V2_SHADOW
   #include "fall_v2_test_vectors.h"   // includes fall_v2.h and fall_v2_model.h (the vectors also serve the self-test)
+#endif
+#if FALL_ALARM_C3
+  #include "fall_c3_test_vectors.h"   // includes fall_c3.h and fall_c3_model.h (the vectors also serve the self-test)
 #endif
 
 // A plain #include, not behind __has_include: the Arduino tools only add a library to the build when they see its
@@ -211,11 +229,44 @@ const uint32_t AUDIO_RATE   = 16000;      // 16 kHz mono PCM (matches Whisper ST
 const int      SPEAKER_VOLUME_DEFAULT = 70;
 int            speaker_volume = SPEAKER_VOLUME_DEFAULT;
 const uint8_t  MIC_GAIN     = 3;          // ES8311 ADC gain step 0..7 (3 = 18 dB). Not the mic on this board: see ES7210
-const uint8_t  ES7210_MIC_GAIN = 10;      // the real mic gain (ES7210 PGA): 0..14 = 0..37.5 dB in 3 dB steps, 10 = 30 dB
+const uint8_t  ES7210_MIC_GAIN = 11;      // the real mic gain (ES7210 PGA): 0..14 = 0..37.5 dB, 10 = 30 dB, 11 = 33 dB
+                                          // (2026-12-11: was 10; speech reached the server at rms ~0.005, too quiet.
+                                          //  Not higher: shouting close already hit full scale at 30 dB)
                                           // (Espressif's default). Raise to 11-14 if recordings are too quiet.
 const int16_t  TONE_AMP     = 8000;       // alert / test tone amplitude (0..32767); was 10000
 
 I2SClass i2s;
+
+// The two mics (MIC1 = left slot, MIC2 = right slot). Both working: average them (the voice adds up, their
+// noise partly cancels, ~3 dB cleaner). One silent (dead, or the slot carries nothing): use the other one.
+// micPick() decides from ~0.1 s of the mic at the start of each recording.
+uint8_t mic_mode = 2;                               // 0 = left only, 1 = right only, 2 = both averaged
+uint64_t mic_e[2] = {0, 0};                         // energy per channel while picking
+uint32_t mic_e_n = 0;
+void micPickReset() { mic_e[0] = mic_e[1] = 0; mic_e_n = 0; }
+void micPickAdd(const int16_t* st, size_t frames) {
+  mic_e_n += frames;
+  for (size_t i = 0; i < frames; i++) {
+    mic_e[0] += (int32_t)st[2 * i] * st[2 * i];
+    mic_e[1] += (int32_t)st[2 * i + 1] * st[2 * i + 1];
+  }
+}
+void micPick() {                                    // a channel with < 1/100 of the other's energy counts as silent
+  mic_mode = mic_e[0] * 100 < mic_e[1] ? 1 : mic_e[1] * 100 < mic_e[0] ? 0 : 2;
+}
+inline int16_t micSample(const int16_t* st, size_t i) {
+  return mic_mode == 2 ? (int16_t)(((int32_t)st[2 * i] + st[2 * i + 1]) / 2) : st[2 * i + mic_mode];
+}
+// Loudness of what was recorded, printed after each check-in so the gain can be tuned with real numbers
+uint64_t mic_sq = 0; uint32_t mic_n = 0; int32_t mic_peak = 0;
+void micLevelReset() { mic_sq = 0; mic_n = 0; mic_peak = 0; }
+inline void micLevelAdd(int16_t v) { int32_t a = abs((int32_t)v); mic_sq += (uint64_t)(a * a); mic_n++; if (a > mic_peak) mic_peak = a; }
+void micLevelPrint() {
+  const char* m = mic_mode == 2 ? "both mics averaged" : mic_mode ? "right mic only (left silent)" : "left mic only (right silent)";
+  Out.printf("# voice: mic level rms %.4f, peak %.3f (full scale 1.0; the server wants speech peaks ~0.1-0.7), %s; background L/R rms %.4f/%.4f\n",
+             mic_n ? sqrtf((float)mic_sq / mic_n) / 32768.0f : 0.0f, mic_peak / 32768.0f, m,
+             mic_e_n ? sqrtf((float)mic_e[0] / mic_e_n) / 32768.0f : 0.0f, mic_e_n ? sqrtf((float)mic_e[1] / mic_e_n) / 32768.0f : 0.0f);
+}
 bool     audio_ok = false;
 
 // ---------------- smartwatch hardware pinout ----------------
@@ -263,7 +314,8 @@ const uint32_t LOCKOUT_SAMPLES  = 5 * 50;    // after a fall candidate, ignore n
 const float    CONFIRM_MIN_TURN_DEG = 20.0f;
 const int      PRE_FROM  = -75, PRE_TO  = -25;   // samples relative to the impact (-1.5 s .. -0.5 s)
 const int      POST_FROM =  50, POST_TO = 125;   // samples relative to the impact (+1.0 s .. +2.5 s)
-const int      VEC_RING  = 256;                  // 5.1 s of accel x/y/z history (enough for before + after)
+const int      VEC_RING  = 768;                  // 15.4 s of accel x/y/z (and gyro) history: C3 needs 5 s before the
+                                                 // spike to 8 s after it (650 samples); 256 was enough for V2
 
 // Stage 4 (only if FALL_STAGE4 = 1): in the 1 s before a real fall's impact |a| usually dips (the arm drops).
 // Without the gyro there is no "AND rotation" part, so it's stricter than the old check.
@@ -337,8 +389,10 @@ float    pend_score    = 0, pend_peak = 0;
 float    pend_min_g    = 0;          // lowest |a| in the 1 s before the spike (stage 4)
 
 #if FALL_V2_SHADOW
-// ---- upgraded pipeline (fall_v2.h): raises the alarms if FALL_ALARM_V2, else shadow mode ----
-float    gxh[VEC_RING], gyh[VEC_RING], gzh[VEC_RING];  // gyro history (deg/s, model axes, bias removed)
+// ---- upgraded pipeline (fall_v2.h): raises the alarms if V2_RAISES_ALARMS, else shadow mode ----
+float*   gxh = nullptr;              // gyro history (deg/s, model axes, bias removed), VEC_RING each: in PSRAM
+float*   gyh = nullptr;              // (allocBuffers), which keeps the internal RAM free for the TLS connections
+float*   gzh = nullptr;
 bool     v2_pending    = false;      // a V2 candidate waiting for 3.0 s of after-spike data
 uint32_t v2_impact     = 0;          // seq of its spike
 uint32_t v2_index      = 0;          // sample_index of its spike
@@ -347,7 +401,7 @@ float    v2_peak       = 0;          // its peak |a| (g, axes clipped to +-4 g)
 float    v2_min_g      = 99.0f;      // lowest |a| in the 1 s before its spike (logged with the alarm, like the forest's)
 uint32_t v2_lockout    = 0;          // sample_index before which no new V2 candidate (5 s, like today's)
 uint32_t n_v2_cand     = 0, n_v2_fall = 0, n_v2_no = 0;
-uint32_t n_forest_fall = 0;          // FALL_ALARM_V2: falls the forest pipeline would have alarmed (shadow)
+uint32_t n_forest_fall = 0;          // V2 or C3 raises alarms: falls the forest pipeline would have alarmed (shadow)
 bool     v1_alarm_waiting = false;   // forest raises alarms (FALL_ALARM_V2 0): it confirmed this spike, alarm once V2 has its verdict
 float    v1_wait_turn  = -1.0f;
 int8_t   gyro_sign     = 0;          // this watch's gyro rotation sign, measured at calibration (0 = not yet)
@@ -358,6 +412,25 @@ fv2_gs_track gs_tr = {{{0, 0, 0}, {0, 0, 0}}, 0};
 uint32_t gs_last_us = 0;
 int      gs_votes_pos = 0, gs_votes_neg = 0;
 void gsPoll();
+#endif
+#if FALL_ALARM_C3
+// ---- C3 pipeline (fall_c3.h): raises the alarms ----
+// Two slots: a candidate waits up to 8 s, and the 5 s lockout lets the next one start while it waits
+// (gyro_common.candidates() does the same).
+struct C3Cand {
+  bool     active;
+  bool     t1_done;                  // tier 1 ran (+5 s) and said "wait for tier 2"
+  uint32_t impact;                   // seq of the spike
+  uint32_t index;                    // sample_index of the spike
+  float    score, peak, min_g;       // stage 2 score, peak |a| (axes clipped), lowest |a| in the 1 s before
+  float    pa;                       // model A's score at tier 1
+};
+C3Cand   c3c[2]        = {};
+uint32_t c3_lockout    = 0;          // sample_index before which no new C3 candidate (5 s)
+uint32_t n_c3_cand = 0, n_c3_t1 = 0, n_c3_t2 = 0, n_c3_recov = 0, n_c3_none = 0, n_c3_gap = 0, n_c3_full = 0;
+void fc3Step(uint32_t newest);
+void fc3Confirm(bool data_ok);
+void fc3Clear() { c3c[0].active = c3c[1].active = false; }
 #endif
 void raiseFallAlarm(float score, float peak, float turn, float min_g);
 
@@ -802,7 +875,7 @@ void handleListen(Stream& src) {
     size_t got = (audio_ok && !user_ok_cancel) ? i2s.readBytes((char*)stereo, n * 2 * sizeof(int16_t)) : 0;
     size_t frames = got / (2 * sizeof(int16_t));
     for (uint16_t i = 0; i < n; i++)
-      mono[i] = i < frames ? (stereo[2 * i] != 0 ? stereo[2 * i] : stereo[2 * i + 1]) : 0;   // mic is on one slot
+      mono[i] = i < frames ? micSample(stereo, i) : 0;
     src.write((const uint8_t*)mono, n * sizeof(int16_t));
     remaining -= n;
   }
@@ -2188,7 +2261,14 @@ void printHeader() {
                 AXES_DONE ? "measured" : "PLACEHOLDER (30 s activity levels not trustworthy until Stage 7 is done)",
                 MODEL_SIGN[0] < 0 ? '-' : '+', 'x' + MODEL_FROM[0], MODEL_SIGN[1] < 0 ? '-' : '+', 'x' + MODEL_FROM[1],
                 MODEL_SIGN[2] < 0 ? '-' : '+', 'x' + MODEL_FROM[2], MIRROR ? 1 : 0);
-#if FALL_ALARM_V2
+#if FALL_ALARM_C3
+  Out.printf("# fall alarms: C3 = peak > %.1f g -> XGBoost stage 2 -> model A + stillness 5 s after the spike -> "
+             "models B + C + stillness 8 s after it (see the C3 lines below)\n", FALL_TRIGGER_G);
+  Out.printf("# forest pipeline (SHADOW, prints only, no alarms): peak > %.1f g then accel-only forest score >= %.3f (%d samples, %d features)\n",
+                FALL_TRIGGER_G, FALL_PROBA_THRESHOLD, FALL_WIN, FALL_N_FEATURES);
+  Out.printf("# forest shadow confirm: its candidate counts as a fall if the wrist turns > %.0f deg (before vs 1-2.5 s after the spike)\n",
+                CONFIRM_MIN_TURN_DEG);
+#elif FALL_ALARM_V2
   Out.printf("# fall alarms: V2 = peak > %.1f g -> XGBoost stage 2 -> XGBoost confirmation 3.0 s after the spike (see the V2 lines below)\n",
                 FALL_TRIGGER_G);
   Out.printf("# forest pipeline (SHADOW, prints only, no alarms): peak > %.1f g then accel-only forest score >= %.3f (%d samples, %d features)\n",
@@ -2213,13 +2293,26 @@ void printHeader() {
 #if FALL_V2_SHADOW
   Out.printf("# V2 pipeline: ON, %s. Stage 2 XGBoost %d nodes, "
              "score >= %.4f; confirmation XGBoost %d nodes, score >= %.4f, 3.0 s after the spike\n",
-             FALL_ALARM_V2 ? "RAISES THE ALARMS (forest + turn pipeline in shadow: EVENT lines = its verdict)"
-                           : "shadow (prints only; the forest pipeline raises the alarms)",
+             V2_RAISES_ALARMS ? "RAISES THE ALARMS (forest + turn pipeline in shadow: EVENT lines = its verdict)"
+             : FALL_ALARM_C3  ? "shadow (prints only; C3 raises the alarms)"
+                              : "shadow (prints only; the forest pipeline raises the alarms)",
              FV2_S2_N_NODES, FV2_S2_THRESHOLD, FV2_CF_N_NODES, FV2_CF_THRESHOLD);
   Out.printf("# V2 gyro sign: %s\n", gyro_sign > 0 ? "+1 (measured at calibration)" : gyro_sign < 0 ? "-1 (measured at calibration)"
              : "NOT MEASURED - run the calibration (hold BOOT 3 s); until then V2 runs without the descent features");
   Out.println("# V2 lines: # V2 EVENT FALL|NOT,impact_sample_index,stage2_score,confirm_score,still_std_g=..,moving_frac=..,"
               "impact_dv=..,v_down_gyro=..,drop_gyro_m=..,gyro_after_dps=..,turn_deg=..,gyro_sign=..,today=..");
+#endif
+#if FALL_ALARM_C3
+  Out.printf("# C3 pipeline: RAISES THE ALARMS. Stage 2 XGBoost %d nodes, score >= %.4f; tier 1 (+5 s) model A %d nodes, "
+             "alarm if A >= %.2f and still; tier 2 (+8 s) models B %d + C %d nodes, alarm if A >= %.2f, "
+             "%.2f B + %.2f C >= %.2f and still\n",
+             FC3_S2_N_NODES, FC3_S2_THRESHOLD, FC3_A_N_NODES, FC3_THR_HIGH, FC3_B_N_NODES, FC3_C_N_NODES,
+             FC3_THR_REJECT, FC3_W_B, FC3_W_C, FC3_THR_T2);
+  Out.println("# C3 lines: # C3 EVENT FALL5|FALL8|RECOVERED|NOT,impact_sample_index,stage2_score,pA,pB,pC,blend,"
+              "still_15_5=..,moving_15_5=..,still_3_8=..,moving_3_8=..,step_acf=..,drift_deg=..,impact_dv=..,turn_deg=..,"
+              "gyro_sign=..   (FALL5: pB pC blend = -1)");
+  Out.println("#           # C3 UNDECIDED,impact_sample_index,stage2_score (data gap: alarms to be safe unless tier 1 "
+              "already ruled it out)");
 #endif
   Out.printf("# activity model: %s, %d trees, every %d samples (30 s) on core 0\n",
                 ACTIVITY_MODEL ? "ON" : "OFF", SG_N_TREES, SG_WIN);
@@ -2306,6 +2399,18 @@ void selfTest() {
   if (!v2ok) failed++;
   Out.printf("# self-test V2 fall pipeline: worst feature error %.1e, worst probability error %.1e (%lu us)  %s\n",
                 v2f, v2p, v2_us, v2ok ? "PASS" : "FAIL");
+#endif
+#if FALL_ALARM_C3
+  // C3: a stay-down fall and a hard non-fall from our own watch (all 31 features + models A, B, C). Same tolerances
+  // as V2 (checked on the laptop on 1,306 candidates: no decision changed).
+  float c3f, c3p;
+  uint32_t t2 = micros();
+  fc3_self_test(&c3f, &c3p);
+  uint32_t c3_us = micros() - t2;
+  bool c3ok = c3f < 5e-3f && c3p < 1e-2f;
+  if (!c3ok) failed++;
+  Out.printf("# self-test C3 fall pipeline: worst feature error %.1e, worst probability error %.1e (%lu us for 2)  %s\n",
+                c3f, c3p, c3_us, c3ok ? "PASS" : "FAIL");
 #endif
   Out.printf("# self-test: %s\n", failed ? "FAILED - device maths does not match Python, do not trust the models" : "all PASS");
 }
@@ -2539,12 +2644,15 @@ void runModels() {
 #if FALL_V2_SHADOW
   fv2Step(newest);
 #endif
+#if FALL_ALARM_C3
+  fc3Step(newest);
+#endif
 }
 
 #if FALL_V2_SHADOW
 // ---------------- V2 pipeline (fall_v2.h): XGBoost + XGBoost ----------------
-// FALL_ALARM_V2 1: its verdict raises the alarm. 0: shadow mode, prints only.
-#if FALL_ALARM_V2
+// V2_RAISES_ALARMS: its verdict raises the alarm. Otherwise shadow mode, prints only.
+#if V2_RAISES_ALARMS
   #define V2_TAG "[V2]"
 #else
   #define V2_TAG "[V2 shadow]"
@@ -2588,7 +2696,7 @@ void fv2Step(uint32_t newest) {
 }
 
 // After every sample: 3.0 s after a V2 candidate's spike, the confirmation model decides.
-// FALL_ALARM_V2 1: a FALL verdict raises the alarm; a data gap before the verdict also alarms (missing a fall is
+// V2_RAISES_ALARMS: a FALL verdict raises the alarm; a data gap before the verdict also alarms (missing a fall is
 // worse than a false alarm, the same rule as the forest pipeline). 0: prints the verdict only and releases the
 // forest's alarm if it was waiting for this verdict.
 void fv2Confirm(bool data_ok) {
@@ -2597,7 +2705,7 @@ void fv2Confirm(bool data_ok) {
   v2_pending = false;
   if (!data_ok) {
     Out.printf("# V2 UNDECIDED,%lu,%.3f (data gap)\n", v2_index, v2_score);
-#if FALL_ALARM_V2
+#if V2_RAISES_ALARMS
     raiseFallAlarm(v2_score, v2_peak, -1.0f, v2_min_g);    // turn -1 = could not check: alarm to be safe
 #endif
   } else {
@@ -2631,16 +2739,158 @@ void fv2Confirm(bool data_ok) {
                "down %.2f m/s over %.2f m%s | turned %.0f deg\n",
                phys[0], 100 * phys[1], phys[2], phys[3], phys[4], gyro_sign ? "" : " (gyro sign not measured)", phys[6]);
 #endif
-#if FALL_ALARM_V2
+#if V2_RAISES_ALARMS
     if (fall) raiseFallAlarm(v2_score, v2_peak, phys[6], v2_min_g);
 #endif
   }
-#if !FALL_ALARM_V2
+#if FOREST_RAISES_ALARMS
   if (v1_alarm_waiting) {                                   // the forest's alarm waited for this verdict: raise it now
     v1_alarm_waiting = false;
     raiseFallAlarm(pend_score, pend_peak, v1_wait_turn, pend_min_g);
   }
 #endif
+}
+#endif
+
+#if FALL_ALARM_C3
+// ---------------- C3 pipeline (fall_c3.h): raises the alarms ----------------
+// Every 0.5 s, on the same 2.5 s window: stage 1 and C3's own stage 2 (each axis clipped to +-4 g, as in training).
+// Mirrors gyro_common.candidates(): first largest |a| = the spike, 5 s lockout after every candidate. Unlike V2, a
+// new candidate may start while an older one still waits for its tier 2 (two slots).
+void fc3Step(uint32_t newest) {
+  if (seq < (uint32_t)FALL_WIN) return;
+  float cam[FALL_WIN];
+  int ip = 0;
+  for (int i = 0; i < FALL_WIN; i++) {
+    uint32_t k = (seq - FALL_WIN + i) % VEC_RING;
+    float x = fv2_clip(vx[k]), y = fv2_clip(vy[k]), z = fv2_clip(vz[k]);
+    cam[i] = sqrtf(x * x + y * y + z * z);
+    if (cam[i] > cam[ip]) ip = i;
+  }
+  if (cam[ip] <= FALL_TRIGGER_G) return;                    // stage 1
+  float f[FALL_N_FEATURES];
+  fall_features(cam, FALL_WIN, f);
+  float p = fc3_stage2_proba(f);                            // stage 2
+  if (p < FC3_S2_THRESHOLD || newest < c3_lockout) return;
+  c3_lockout = newest + LOCKOUT_SAMPLES;
+  int slot = !c3c[0].active ? 0 : !c3c[1].active ? 1 : -1;
+  if (slot < 0) { n_c3_full++; return; }                    // can't happen with the 5 s lockout and an 8 s wait
+  C3Cand& c = c3c[slot];
+  c.active  = true;
+  c.t1_done = false;
+  c.impact  = seq - FALL_WIN + ip;
+  c.index   = newest - (FALL_WIN - 1) + ip;
+  c.score   = p;
+  c.peak    = cam[ip];
+  c.pa      = -1.0f;
+  c.min_g   = 99.0f;                                        // lowest |a| in the 1 s before the spike (for the logs)
+  for (int i = ip - 50; i < ip; i++) {
+    if (i < 0) continue;
+    if (cam[i] < c.min_g) c.min_g = cam[i];
+  }
+  n_c3_cand++;
+#if !RAW_STREAM
+  Out.printf("             [C3] candidate: stage 2 score %.2f (needs %.2f), checking 5 s and 8 s after the spike...\n",
+             p, FC3_S2_THRESHOLD);
+#endif
+}
+
+// The slice fall_c3.h reads: 5 s before the spike to 8 s after (n samples of it exist so far), axes clipped to +-4 g.
+// FC3_LEN x 3 floats each, in PSRAM (allocBuffers): read twice per candidate, so the slower memory doesn't matter.
+float (*c3_acc)[3] = nullptr;
+float (*c3_gyr)[3] = nullptr;
+static int fc3Slice(int slot, int n) {              // slot number, not the struct: the Arduino tools declare
+  const C3Cand& c = c3c[slot];                       // functions above the struct definition
+  int first = c.impact >= (uint32_t)FC3_PRE ? 0 : FC3_PRE - (int)c.impact;   // less history since the last gap
+  for (int i = 0; i < n; i++) {
+    if (i < first) { c3_acc[i][0] = c3_acc[i][1] = c3_acc[i][2] = c3_gyr[i][0] = c3_gyr[i][1] = c3_gyr[i][2] = 0; continue; }
+    uint32_t k = (c.impact - FC3_PRE + i) % VEC_RING;
+    c3_acc[i][0] = fv2_clip(vx[k]); c3_acc[i][1] = fv2_clip(vy[k]); c3_acc[i][2] = fv2_clip(vz[k]);
+    c3_gyr[i][0] = gxh[k]; c3_gyr[i][1] = gyh[k]; c3_gyr[i][2] = gzh[k];
+  }
+  return first;
+}
+
+static void fc3Log(int slot, const char* verdict, const float* F, float pa, float pb, float pc) {
+  const C3Cand& c = c3c[slot];
+#if RAW_STREAM
+  Out.printf("# C3 EVENT %s,%lu,%.3f,%.4f,%.4f,%.4f,%.4f,still_15_5=%.4f,moving_15_5=%.3f,still_3_8=%.4f,moving_3_8=%.3f,"
+             "step_acf=%.3f,drift_deg=%.1f,impact_dv=%.3f,turn_deg=%.1f,gyro_sign=%d\n",
+             verdict, c.index, c.score, pa, pb, pc, pb < 0 ? -1.0f : fc3_blend(pb, pc),
+             F[FC3_F_STILL_STD_15_5S], F[FC3_F_MOVING_FRAC_15_5S], F[FC3_F_STILL_STD_3_8S], F[FC3_F_MOVING_FRAC_3_8S],
+             F[FC3_F_POST_STEP_ACF_3_8S], F[FC3_F_POST_ORIENT_DRIFT_3_8S], F[FC3_F_IMPACT_DV], F[FC3_F_TURN], gyro_sign);
+#else
+  if (pb < 0)
+    Out.printf("             [C3] %s at +5 s (model A %.3f, needs %.2f) | after 1.5-5 s: |a| spread %.3f g, moving %.0f%%\n",
+               verdict, pa, FC3_THR_HIGH, F[FC3_F_STILL_STD_15_5S], 100 * F[FC3_F_MOVING_FRAC_15_5S]);
+  else
+    Out.printf("             [C3] %s at +8 s (A %.3f, B %.3f, C %.3f -> %.3f, needs %.2f) | after 3-8 s: |a| spread %.3f g, "
+               "moving %.0f%%, step rhythm %.2f, wrist drift %.0f deg\n",
+               verdict, pa, pb, pc, fc3_blend(pb, pc), FC3_THR_T2, F[FC3_F_STILL_STD_3_8S], 100 * F[FC3_F_MOVING_FRAC_3_8S],
+               F[FC3_F_POST_STEP_ACF_3_8S], F[FC3_F_POST_ORIENT_DRIFT_3_8S]);
+#endif
+}
+
+// After every sample: tier 1 at +5 s, tier 2 at +8 s. A data gap before the verdict alarms to be safe (as V2 did),
+// unless tier 1 already scored the spike below FC3_THR_REJECT (tier 2 could not have alarmed then).
+void fc3Confirm(bool data_ok) {
+  for (int s = 0; s < 2; s++) {
+    C3Cand& c = c3c[s];
+    if (!c.active) continue;
+    if (!data_ok) {
+      c.active = false;
+      n_c3_gap++;
+      bool ruled_out = c.t1_done && c.pa < FC3_THR_REJECT;
+      Out.printf("# C3 UNDECIDED,%lu,%.3f (data gap%s)\n", c.index, c.score, ruled_out ? ", tier 1 had ruled it out" : "");
+      if (!ruled_out) { fc3Clear(); raiseFallAlarm(c.score, c.peak, -1.0f, c.min_g); return; }
+      continue;
+    }
+    float F[FC3_NF];
+    if (!c.t1_done) {
+      if (seq < c.impact + (FC3_T1_N - FC3_PRE)) continue;   // +5 s not reached yet
+      int first = fc3Slice(s, FC3_T1_N);
+      fc3_features(c3_acc, c3_gyr, first, FC3_T1_N, gyro_sign, c.score, F);
+      c.pa = fc3_proba_a(F);
+      if (fc3_tier1(F, c.pa) == FC3_ALARM_T1) {
+        n_c3_t1++;
+        fc3Log(s, "FALL5", F, c.pa, -1.0f, -1.0f);
+        C3Cand fall = c;
+        fc3Clear();
+        raiseFallAlarm(c.pa, fall.peak, F[FC3_F_TURN], fall.min_g);
+        return;
+      }
+      c.t1_done = true;
+#if !RAW_STREAM
+      Out.printf("             [C3] +5 s: model A %.3f (alarm now needs %.2f and stillness) -> %s\n", c.pa, FC3_THR_HIGH,
+                 c.pa < FC3_THR_REJECT ? "below the tier 2 minimum; only a recovered-fall log is still possible at +8 s"
+                                       : "waiting for tier 2 at +8 s");
+#endif
+      continue;
+    }
+    if (seq < c.impact + (FC3_LEN - FC3_PRE)) continue;      // +8 s not reached yet
+    int first = fc3Slice(s, FC3_LEN);
+    fc3_features(c3_acc, c3_gyr, first, FC3_LEN, gyro_sign, c.score, F);
+    float pb = fc3_proba_b(F), pc = fc3_proba_c(F);
+    int v = fc3_tier2(F, c.pa, pb, pc);
+    c.active = false;
+    if (v == FC3_ALARM_T2) {
+      n_c3_t2++;
+      fc3Log(s, "FALL8", F, c.pa, pb, pc);
+      C3Cand fall = c;
+      fc3Clear();
+      raiseFallAlarm(fc3_blend(pb, pc), fall.peak, F[FC3_F_TURN], fall.min_g);
+      return;
+    }
+    if (v == FC3_RECOVERED) {
+      n_c3_recov++;
+      fc3Log(s, "RECOVERED", F, c.pa, pb, pc);
+      // a hard fall-like impact, then the wearer moved again: no alarm; logged for the caregiver dashboard
+      sendEventToApp("recovered_fall", c.score);
+    } else {
+      n_c3_none++;
+      fc3Log(s, "NOT", F, c.pa, pb, pc);
+    }
+  }
 }
 #endif
 
@@ -2702,12 +2952,12 @@ void confirmPending(bool data_ok) {
   Out.printf("# EVENT FALL,%lu,%.3f,peak_g=%.2f,turn_deg=%.1f,min_g_before=%.2f\n",
                 pend_index, pend_score, pend_peak, turn, pend_min_g);
 #endif
-#if FALL_ALARM_V2
-  // shadow only: V2 decides 0.5 s later and raises the alarm if it agrees
+#if !FOREST_RAISES_ALARMS
+  // shadow only: V2 (0.5 s later) or C3 (5-8 s after the spike) decides and raises the alarm
   n_forest_fall++;
 #if !RAW_STREAM
-  Out.printf("             [forest shadow] FALL (score %.2f, wrist turned %.0f deg) - no alarm from this pipeline; V2 decides\n",
-             pend_score, turn);
+  Out.printf("             [forest shadow] FALL (score %.2f, wrist turned %.0f deg) - no alarm from this pipeline; %s decides\n",
+             pend_score, turn, FALL_ALARM_C3 ? "C3" : "V2");
 #endif
 #else
 #if FALL_V2_SHADOW
@@ -2723,7 +2973,8 @@ void confirmPending(bool data_ok) {
 #endif
 }
 
-// A confirmed fall (from V2 if FALL_ALARM_V2, else from the forest pipeline): count it, send it, start the check-in.
+// A confirmed fall (from C3 if FALL_ALARM_C3, else V2 if FALL_ALARM_V2, else the forest pipeline): count it, send it,
+// start the check-in.
 // score = the stage 2 score (V2: XGBoost, forest: vote fraction), peak = |a| at the spike, turn = wrist turn
 // (-1 = could not check), min_g = lowest |a| in the 1 s before the spike.
 // ---------------- CLOUD VOICE: the voice check-in on the Cloud Run voice server (1.2) ----------------
@@ -2955,7 +3206,10 @@ CvRec cv_rec;
 void cvRecTask(void*) {
   const uint32_t CH = 128;
   int16_t stereo[CH * 2];
-  if (audio_ok) for (int i = 0; i < 12; i++) i2s.readBytes((char*)stereo, sizeof(stereo));   // drop ~0.1 s of old mic data
+  micPickReset(); micLevelReset();
+  if (audio_ok) for (int i = 0; i < 12; i++)        // drop ~0.1 s of old mic data, and see which mics carry sound
+    micPickAdd(stereo, i2s.readBytes((char*)stereo, sizeof(stereo)) / 4);
+  micPick();
   while (!cv_rec.quit && cv_rec.wr < cv_rec.total) {
     uint32_t n = min<uint32_t>(CH, cv_rec.total - cv_rec.wr);
     size_t frames = (audio_ok && !cv_rec.stop) ? i2s.readBytes((char*)stereo, n * 2 * sizeof(int16_t)) / 4 : 0;
@@ -2964,8 +3218,11 @@ void cvRecTask(void*) {
       while (!cv_rec.quit && cv_rec.wr + n - cv_rec.rd > cv_rec.cap) vTaskDelay(1);
     }
     uint32_t w = cv_rec.wr;
-    for (uint32_t i = 0; i < n; i++)                // the mic is on one slot
-      cv_rec.buf[(w + i) % cv_rec.cap] = i < frames ? (stereo[2 * i] != 0 ? stereo[2 * i] : stereo[2 * i + 1]) : 0;
+    for (uint32_t i = 0; i < n; i++) {
+      int16_t v = i < frames ? micSample(stereo, i) : 0;
+      if (i < frames) micLevelAdd(v);
+      cv_rec.buf[(w + i) % cv_rec.cap] = v;
+    }
     cv_rec.wr = w + n;
   }
   cv_rec.done = true;
@@ -3011,7 +3268,9 @@ bool cvUploadMic(WiFiClientSecure& c, int attempt, int& tap) {
   if (!cv_rec.buf) {
     Out.printf("# voice: no memory for a recording buffer (largest block %u): recording and sending in step\n",
                (unsigned)ESP.getMaxAllocHeap());
-    return cvUploadMicInline(c, total, tap);
+    bool ok = cvUploadMicInline(c, total, tap);
+    if (ok) micLevelPrint();
+    return ok;
   }
   uint32_t t0 = millis(), lag_max = 0, last_ui = 0;
   int shown = -1;
@@ -3040,6 +3299,7 @@ bool cvUploadMic(WiFiClientSecure& c, int attempt, int& tap) {
   Out.printf("# voice: sent %.1f s of audio in %.1f s; the upload fell up to %.2f s behind (buffer %.1f s, full %lu times)\n",
              total / (float)AUDIO_RATE, (millis() - t0) / 1000.0f, lag_max / (float)AUDIO_RATE,
              cv_rec.cap / (float)AUDIO_RATE, (unsigned long)cv_rec.waits);
+  micLevelPrint();
   cvRecEnd();
   return true;
 }
@@ -3048,7 +3308,10 @@ bool cvUploadMic(WiFiClientSecure& c, int attempt, int& tap) {
 bool cvUploadMicInline(WiFiClientSecure& c, uint32_t total, int& tap) {
   const size_t CHUNK = 128;
   int16_t stereo[CHUNK * 2], mono[CHUNK];
-  if (audio_ok) for (int i = 0; i < 12; i++) i2s.readBytes((char*)stereo, sizeof(stereo));   // drop ~0.1 s of old mic data
+  micPickReset(); micLevelReset();
+  if (audio_ok) for (int i = 0; i < 12; i++)        // drop ~0.1 s of old mic data, and see which mics carry sound
+    micPickAdd(stereo, i2s.readBytes((char*)stereo, sizeof(stereo)) / 4);
+  micPick();
   uint32_t left = total, chunks = 0;
   int shown = -1;
   bool stop = false;                                // Stop & submit: the rest of the recording is sent as silence
@@ -3064,8 +3327,10 @@ bool cvUploadMicInline(WiFiClientSecure& c, uint32_t total, int& tap) {
     size_t n = left > CHUNK ? CHUNK : left;
     size_t got = (audio_ok && !stop) ? i2s.readBytes((char*)stereo, n * 2 * sizeof(int16_t)) : 0;
     size_t frames = got / (2 * sizeof(int16_t));
-    for (size_t i = 0; i < n; i++)
-      mono[i] = i < frames ? (stereo[2 * i] != 0 ? stereo[2 * i] : stereo[2 * i + 1]) : 0;   // mic is on one slot
+    for (size_t i = 0; i < n; i++) {
+      mono[i] = i < frames ? micSample(stereo, i) : 0;
+      if (i < frames) micLevelAdd(mono[i]);
+    }
     if (c.write((const uint8_t*)mono, n * sizeof(int16_t)) != n * sizeof(int16_t)) {
       Out.println("# voice: upload failed (connection dropped)");
       return false;
@@ -3173,7 +3438,8 @@ void raiseFallAlarm(float score, float peak, float turn, float min_g) {
   Out.println(ALERT_TEXT);
   if (turn < 0) Out.println("(could not check the wrist position: data gap, alarming to be safe)");
   else Out.printf("%s fall: score %.2f, peak %.2f g, wrist turned %.0f deg, lowest %.2f g in the 1 s before the impact.\n",
-                     FALL_ALARM_V2 ? "V2 (XGBoost + XGBoost)" : "Forest", score, peak, turn, min_g);
+                     FALL_ALARM_C3 ? "C3 (stage 2 + two tiers)" : FALL_ALARM_V2 ? "V2 (XGBoost + XGBoost)" : "Forest",
+                     score, peak, turn, min_g);
 
   sendEventToApp("fall", score);
   playFallAlertTone();                                  // same alert tone as the USB prototype
@@ -3244,6 +3510,9 @@ void resumeFromAlarm(const char* reason, bool by_user) {
   pending      = false;                                 // seq restarts: a forest candidate (shadow, if V2 alarmed) is stale
 #if FALL_V2_SHADOW
   v2_pending   = false;
+#endif
+#if FALL_ALARM_C3
+  fc3Clear();                                          // C3's other slot is stale too
 #endif
   since_result = 0;
   act_n        = 0;                                     // the 30 s window broke while sampling was paused
@@ -3438,6 +3707,9 @@ bool captureStill(float mean[3], uint32_t timeout_ms) {
 }
 
 void resumeSampling() {                                // after any pause in sampling
+#if FALL_ALARM_C3
+  fc3Clear();                                          // its slice would span the pause
+#endif
 #if FALL_V2_SHADOW
   v2_pending = false;
   if (v1_alarm_waiting) {                              // forest alarm waiting for V2 (FALL_ALARM_V2 0): never lose it
@@ -3561,7 +3833,29 @@ void runCalibration() {
 }
 
 // ---------------- setup ----------------
+// Big history buffers go to PSRAM (8 MB on this watch) when it's there, else to the normal heap.
+static void* bigAlloc(size_t bytes) {
+  void* p = psramFound() ? ps_malloc(bytes) : nullptr;
+  if (!p) p = malloc(bytes);
+  if (!p) { Serial.printf("# FATAL: out of memory for %u bytes\n", (unsigned)bytes); for (;;) delay(1000); }
+  memset(p, 0, bytes);
+  return p;
+}
+
+void allocBuffers() {
+#if FALL_V2_SHADOW
+  gxh = (float*)bigAlloc(VEC_RING * sizeof(float));
+  gyh = (float*)bigAlloc(VEC_RING * sizeof(float));
+  gzh = (float*)bigAlloc(VEC_RING * sizeof(float));
+#endif
+#if FALL_ALARM_C3
+  c3_acc = (float (*)[3])bigAlloc(FC3_LEN * 3 * sizeof(float));
+  c3_gyr = (float (*)[3])bigAlloc(FC3_LEN * 3 * sizeof(float));
+#endif
+}
+
 void setup() {
+  allocBuffers();                       // before anything samples (gyro history, C3 slice)
   Serial.begin(115200);                 // baud is ignored over native USB, but keep it standard
 #if ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE
   Serial.setTxTimeoutMs(0);             // on battery (no USB host) never wait for USB: lines just go to Wi-Fi
@@ -3825,6 +4119,9 @@ void loop() {
 #if FALL_V2_SHADOW
     fv2Confirm(false);
 #endif
+#if FALL_ALARM_C3
+    fc3Confirm(false);
+#endif
     seq           = 0;
   }
   next_time += PERIOD_US;                        // schedule the next sample from the plan, not from 'now' (no drift)
@@ -3837,6 +4134,9 @@ void loop() {
     confirmPending(false);
 #if FALL_V2_SHADOW
     fv2Confirm(false);
+#endif
+#if FALL_ALARM_C3
+    fc3Confirm(false);
 #endif
     seq = 0;
     return;
@@ -3875,7 +4175,10 @@ void loop() {
   }
   confirmPending(true);                          // is a possible fall waiting for its after-spike data?
 #if FALL_V2_SHADOW
-  fv2Confirm(true);                              // ... and the V2 shadow pipeline's candidate (3.0 s after)
+  fv2Confirm(true);                              // ... and the V2 pipeline's candidate (3.0 s after)
+#endif
+#if FALL_ALARM_C3
+  fc3Confirm(true);                              // ... and C3's candidates (5 s and 8 s after); may raise the alarm
 #endif
 
   if (now - last_status >= STATUS_US) {
@@ -3886,8 +4189,13 @@ void loop() {
 #if FALL_V2_SHADOW
     Out.printf("# status_v2: candidates=%lu falls=%lu not_falls=%lu gyro_sign=%d alarms_from=%s forest_falls=%lu\n",
                (unsigned long)n_v2_cand, (unsigned long)n_v2_fall, (unsigned long)n_v2_no, gyro_sign,
-               FALL_ALARM_V2 ? "v2" : "forest",
-               (unsigned long)(FALL_ALARM_V2 ? n_forest_fall : falls));
+               FALL_ALARM_C3 ? "c3" : FALL_ALARM_V2 ? "v2" : "forest",
+               (unsigned long)(FOREST_RAISES_ALARMS ? falls : n_forest_fall));
+#endif
+#if FALL_ALARM_C3
+    Out.printf("# status_c3: candidates=%lu falls_5s=%lu falls_8s=%lu recovered=%lu not_falls=%lu gaps=%lu slots_full=%lu\n",
+               (unsigned long)n_c3_cand, (unsigned long)n_c3_t1, (unsigned long)n_c3_t2, (unsigned long)n_c3_recov,
+               (unsigned long)n_c3_none, (unsigned long)n_c3_gap, (unsigned long)n_c3_full);
 #endif
 #if HAS_CLOUD
     if (WiFi.status() == WL_CONNECTED) {

@@ -6,7 +6,7 @@ The running record of **what exists in the project, block by block**, and **ever
 - `context.md` = design and decisions (the *why*).
 - `progress.md` = what has actually been built, file by file, and when it changed (the *what*).
 
-Last full review: **2026-11-17** (last change: 2026-12-11)
+Last full review: **2026-11-17** (last change: 2026-12-17)
 
 ---
 
@@ -24,10 +24,10 @@ Last full review: **2026-11-17** (last change: 2026-12-11)
 | 8 | Watch ↔ laptop USB bridge (watch speaker + mic → Telegram) | Obj 2/3 | Done, main program; local test dashboard added 2026-12-02 | `basestation/voice/watch_bridge.py`, `basestation/bridge_dashboard/` |
 | 9 | Cloud sync (Firestore / Firebase) | Obj 2 | Supabase no longer used; the Supabase code here is legacy, to port to Firestore | `basestation/sync/` |
 | 10 | Telegram caregiver alerts | Obj 3 | Done, bot set up in `.env` | `basestation/alerts/` |
-| 11 | Caregiver dashboard (Streamlit) | Obj 2 | Live on Cloud Run, reads Firestore (2026-12-04) | `basestation/dashboard/` |
+| 11 | Caregiver dashboard (web page from `dingleprototype2.html`; Streamlit kept for local use) | Obj 2 | **Live on Cloud Run since 2026-12-11 as `web.py` + `web/index.html`, reads Firestore, no password** | `basestation/dashboard/` |
 | 12 | Configuration, secrets, environment | All | Done | `basestation/config.yaml`, `.env.example`, `.streamlit/`, `requirements.txt` |
-| 13 | Tests | Obj 2/4 | 168 tests passing (as of 2026-12-08; run `pytest` from the project root) | `tests/` |
-| 14 | Evaluation (Obj 4) | Obj 4 | **Recording tools built 2026-12-08** (block 26); analysis not started | `evaluation/` |
+| 13 | Tests | Obj 2/4 | 201 tests passing (as of 2026-12-15; run `pytest` from the project root with the `.venv` python) | `tests/` |
+| 14 | Evaluation (Obj 4) | Obj 4 | **Recording tools built 2026-12-08** (block 26); **P01–P03 recorded 2026-12-14** (sessions A–C); analysis not started | `evaluation/` |
 | 15 | Placeholders: detection, ingest, rules | n/a | Empty folders | `basestation/detection/`, `ingest/`, `rules/` |
 | 16 | Data folders | n/a | Empty in git (data is git-ignored) | `data/` |
 | 17 | Documentation | Obj 2 | Done | `context.md`, `docs/`, READMEs, `progress.md` |
@@ -38,8 +38,8 @@ Last full review: **2026-11-17** (last change: 2026-12-11)
 | 22 | Gyro study: does the gyro help the fall model? | Obj 2 | **Done 2026-12-06.** Gyro alone worse (2.7× false alarms); accel + gyro ~10% fewer false alarms after stage 3, FallAllD only → **stay accel-only** | `notebooks/fall/testing for gyro/` |
 | 23 | Fall physics features (descent, impact, stillness) | Obj 2 | **Done 2026-12-06.** Confirmation stage: −38% false alarms on the 7 test people but −2.2 points falls → **fails the pre-set rule, not on the watch**; test people used up | `notebooks/fall/fall physics features/` |
 | 24 | Grid search of the stage 2 model (XGBoost, GPU) | Obj 2 | **Done 2026-12-06.** 96 settings; best −8% on windows, no gain in the pipeline → **no setting adopted** | `notebooks/fall/fall gridsearch/` |
-| 25 | Watch firmware with the upgraded fall pipeline (V2: XGBoost + XGBoost) | Obj 2 | Built 2026-12-06 in shadow mode; carried into `latest-ui` (flashed). **2026-12-11: V2 raises the alarms in `latest-ui` (`FALL_ALARM_V2 1`), forest + 20° pipeline in shadow.** Gyro sign measured at calibration | `firmware/esp32W-models-upgraded/`, `firmware/latest-ui/` |
-| 26 | Recording tools: test firmware + laptop recorder for our own recordings | Obj 4 | **Built 2026-12-08, not yet flashed.** Guided trials (sessions A–D from `protocol.json`), pre-flight checks, KEEP/REDO, daily-wear tags + "did you fall?"; laptop cuts trials, checks them on the spot, dashboard, Drive backup. Firmware compiles; 30 tests pass | `firmware/silverguard-recorder/`, `evaluation/recorder/` |
+| 25 | Watch firmware with the upgraded fall pipeline (V2: XGBoost + XGBoost) | Obj 2 | Built 2026-12-06 in shadow mode; carried into `latest-ui` (flashed). **2026-12-11: V2 raises the alarms in `latest-ui` (`FALL_ALARM_V2 1`), forest + 20° pipeline in shadow.** **2026-12-17: C3 (Neon Swarm two-tier, +5/+8 s) raises the alarms (`FALL_ALARM_C3 1`), V2 + forest in shadow; flashed, self-tests PASS.** Gyro sign measured at calibration | `firmware/esp32W-models-upgraded/`, `firmware/latest-ui/` |
+| 26 | Recording tools: test firmware + laptop recorder for our own recordings | Obj 4 | **Built 2026-12-08; flashed to the watch 2026-12-14 (lite protocol).** Guided trials (sessions A–D from `protocol.json`), pre-flight checks, KEEP/REDO, daily-wear tags + "did you fall?"; laptop cuts trials, checks them on the spot, dashboard, Drive backup. Firmware compiles; 30 tests pass | `firmware/silverguard-recorder/`, `evaluation/recorder/` |
 
 ---
 
@@ -455,6 +455,97 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-17: C3 fall pipeline raises the alarms in latest-ui (block 25)
+- Decision (user): go with Neon Swarm's **C3** ("Dual-Branch 6-DoF Learned 2-Tier, +5/+8 s"). C3 raises the alarms; V2 and the forest pipeline run in shadow. Settings frozen as Neon Swarm left them (`CFG_8S`, `THR_T2_8S = 0.64`), so P04–P06 is an honest first test.
+- `neon swarm/export_c3.py` (**new**): trains the final C3 models on the GPU (`.venv-tf`) with notebook 03's recipe on all data. Data: FallAllD + WEDA-FALL (38 people); 30,679 Capture-24 candidates as non-falls; P01–P03 (all 3 people, where notebook 03 used 2 per fold). It writes the headers and compiles `fall_c3.h` on the laptop (zig cc). Result: stage 2 100 trees / 2,770 nodes (threshold 0.3152); A 542, B 700, C 722 nodes; tables match XGBoost to 1.2e-7.
+- **C vs Python: 104 own-watch + 1,202 public candidates, no decision differs** (probability gaps up to 0.04 where a feature sits on a tree split). In-sample sanity check (optimistic, the models saw these people): own stay-down 40/42, hard non-falls 9/53, checks 0/12, Capture-24 2.78 FA/day.
+- `firmware/latest-ui/fall_c3.h` (**new**, hand-written): the 31 causal features (twin of `ns_models.extract_rich_features`), the four tree models and the two tiers (twin of `apply_two_tier_fsm`).
+- `firmware/latest-ui/fall_c3_model.h`, `fall_c3_test_vectors.h` (**new**, generated): the models, plus one stay-down fall and one hard non-fall from our watch for the boot self-test.
+- `firmware/latest-ui/latest-ui.ino`:
+  - `FALL_ALARM_C3 1`, with `V2_RAISES_ALARMS` / `FOREST_RAISES_ALARMS` replacing the old `FALL_ALARM_V2` checks.
+  - `fc3Step` / `fc3Confirm`: two candidate slots, tier 1 at +5 s, tier 2 at +8 s. A data gap alarms to be safe unless tier 1 scored the candidate below 0.20. A recovered fall is printed and sent as app event `recovered_fall`; it is not on the dashboard yet.
+  - New log lines: `[C3]`, `# C3 EVENT`, `# status_c3`. Boot self-test for C3.
+  - `VEC_RING` 256 → 768 samples.
+  - Gyro history and the C3 slice are moved to PSRAM (`allocBuffers`).
+- Build (`CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=opi`): **2,995,853 bytes flash (95%)**, 181,864 bytes static RAM. A copy with C3 off: 2,898,623 bytes (92%), 169,028 bytes.
+- **Flashed to COM8** (2,996,000 bytes, hash verified). Boot log: **all self-tests PASS**, C3 worst feature error 6.0e-6, worst probability error 6.0e-8, 10.7 ms for its 2 vectors; `alarms_from=c3`; V2 in shadow; gyro sign +1. Wi-Fi was not in range. `dropped=11` showed in the 30 s status while Wi-Fi was being searched for; there were no C3 candidates then. The earlier status lines had `dropped=0`.
+- `firmware/latest-ui/README.md`: new section "Fall alarms from C3".
+- `.gitignore`: `neon swarm/cache/` (40 MB of feature caches the notebooks rebuild) kept out of git. The rest of `neon swarm/` (notebooks, docs, `ns_data.py`, `ns_models.py`, `export_c3.py`) is committed with C3.
+- Not changed: the recorder firmware and `evaluation/recorder/` (they still log V2 and the forest; C3 can be scored offline from the raw recordings).
+
+### 2026-12-17: Claude Code usage settings (this laptop only, not in git)
+- `.claude/settings.local.json`: **new**. Claude cannot Read `*_model.h` or `*_test_vectors.h` (large generated files).
+- `~/.claude.json` (outside the repo): MCP servers and connectors turned off for this project, except Google Drive (artifacts unaffected).
+- Plugins `roblox-dev`, `design` and `engineering` disabled for this project, plus the six personal Roblox skills (`skillOverrides`).
+- Outside the repo: `roblox-reviewer.md` agent set to `model: sonnet`; `Roblox_Studio` MCP turned off for the home and `.local/bin` folders.
+- CodeGraph set up: index in `.codegraph/` and `codegraph.json` (excludes model headers), both kept out of git; MCP server added in `~/.claude.json` for this project only. `CLAUDE.local.md` (not in git) tells Claude to use it first for code-connection questions.
+
+### 2026-12-15: LOPO experiment with own recordings P01–P03 + burst features (blocks 4, 23, 25)
+- `notebooks/fall/fall model/lopo_own_recordings.ipynb` (**new**, executed on RTX 3060 GPU in `.venv-tf`, 3m55s) + `notebooks/fall/fall model/results/lopo_own_recordings_summary.csv` (**new**).
+- Verified calibration parity against 25 logged watch `V2 EVENT` records (`max |Python - Watch| ≤ 0.0006` for accel/descent features, `≤ 0.049` dps for `gyro_after_dps`). Clean set: 110 kept trials across P01–P03 (45 falls, 53 hard non-falls, 12 Session A checks; `t0050` and `t0081` excluded; only post-`go_at` candidates scored).
+- Added two axis-free repeated-impact features (zero extra latency, fits in the 3.0 s confirmation wait): `bursts_before` (`−3.0` to `−0.2 s`) and `bursts_after` (`+0.3` to `+3.0 s`), counting distinct `> 2.5 g` spikes ≥ 0.2 s apart.
+- **Public 5-fold CV (38 FallAllD + WEDA people, no own data):** adding burst features cuts false alarms **44.1 → 36.5 /h (−17.2%)** at keep-99% (**92.8% recall unchanged**) and **19.6 → 15.9 /h (−19.2%)** at keep-95% (**89.1% recall unchanged**).
+- **Strict LOPO on unseen own participants (P01, P02, P03; threshold picked strictly via inner OOF on the 2 training people at keep-95%):**
+  - M0 Baseline V2 (`thr=0.0306`): 44/45 falls (97.8%), 37/53 hard non-fall FAs (69.8%), 0/12 Session A check FAs.
+  - M1 Baseline V2 + own threshold: 43/45 (95.6%), 32/53 FAs (60.4%).
+  - M2 Frozen Stage 2 + Mixed Confirmation (8 feat, `w_own=5`): 43/45 (95.6%), 27/53 FAs (50.9%).
+  - **M4 Frozen Stage 2 + Mixed Confirmation + Bursts + Monotonic physics constraints (best):** **43/45 falls (95.6%)**, **25/53 hard non-fall FAs (47.2%, −32% vs baseline)**, 0/12 check FAs — improved on every unseen person (P01 14→9/18, P02 10→6/17, P03 13→10/18). Only extra missed fall vs M0 was `P01 t0020 fall_get_up` (got up immediately).
+  - M5 Full Mixed (retraining Stage 2 too) was worse (29/53 FAs) — freezing Stage 2 + monotonic constraints prevents overfitting on 2 own training people.
+- Remaining hard cases: `sit_hard`, `table_hit`, and end-of-burst `clap` (where participants froze still after the action in scripted trials). Needs real Session D daily wear + fresh P04–P06 test people before finalizing.
+
+### 2026-12-15: Checks after the recording day (blocks 13, 14, 26)
+- Full test suite with the `.venv` python: **201 passed** (the system Python has no pytest).
+- `data/raw/own_recordings/2026-12-14/log.csv`: P02 t0050 now carries the note "EXCLUDE: wrong trial (removed by user, 2026-12-14)"; its status column still says `keep`, so analysis must filter on the note.
+- Still pending: P02's 47 rows still say wrist **R** (should be L); P01 has 40 rows R and 1 L, P03 has 1 R row (the aborted t0089).
+- Part A: header date, block 13 test count and block 14 status brought up to date. No other files changed.
+
+### 2026-12-14: Watch back on latest-ui (V2 alarms + quiet-mic fix) after the recordings (blocks 21, 25)
+- `firmware/latest-ui/` from the working copy (same source as the 2026-12-11 quiet-mic flash, no source changes) compiled with `CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=opi` and **flashed** to COM8, replacing the recorder firmware: 2,904,000 bytes written, hash verified.
+- Boot log: all self-tests PASS (V2 worst probability error 1.1e-3), saved calibration and gyro sign +1 loaded, `alarms_from=v2`, Wi-Fi up (−58 dBm), `dropped=0`, battery 100%.
+
+### 2026-12-14: Participant P03 recorded (block 26)
+- Sessions A, B, C complete, left wrist (`session_222908.log`, trials t0089–t0126). Watch: `dropped=2`, `max_ui_us` ≤ 12.3 ms. 0 missing samples in every kept trial; 1 abort (t0089, logged as wrist R before the wrist was changed).
+- Falls: today's pipeline 11/15, V2 15/15. False alarms on non-falls: today's 10/18, V2 12/18.
+- P01–P03 (P02 t0050 excluded): falls today's 38/45, V2 45/45; false alarms today's 35/54, V2 38/54.
+- Correction: the "two recorders" seen earlier were one recorder: the `.venv` python.exe launcher and its child (base Python 3.11).
+- Still pending (recorder running): P02 t0050 → REDO and P02 wrist R → L in `log.csv`.
+
+### 2026-12-14: Participant P02 recorded with the fixed recorder (block 26)
+- Sessions A, B, C complete (`data/raw/own_recordings/2026-12-14/session_164405.log`). Watch: `dropped=4` in 115,129 samples (~38 min), `max_ui_us` ≤ 12.2 ms. Missing samples in trials now come only from Wi-Fi losses (6 aborts, 1 "link lost").
+- `stumble_recover` r1 (t0081) was KEPT although its check was REDO (8 samples missing): exclude it from analysis.
+- Falls: today's pipeline 13/16, V2 15/16. Non-falls (false alarms): today's 10/18, V2 11/18. P01 + P02: falls 28/31 vs 30/31, false alarms 25/36 vs 26/36.
+
+### 2026-12-14: Recorder protocol: sofa_drop and stairs_down removed (block 26)
+- Decision (user): skip "Flop on sofa" and "Down the stairs" for every participant (skipped for P01 too).
+- `evaluation/recorder/protocol.json`: the two session C trials removed; session C now has 9 non-falls × 2 repeats.
+- `firmware/silverguard-recorder/protocol.h`: regenerated (`make_firmware_files --no-voice`), hash `80a3e124`. `tests/test_recorder.py`: 30 passed.
+
+### 2026-12-14: Recorder: "Sampling gaps" loop fixed in code; participant 1 recorded (block 26)
+- Problem on the watch: the setup checklist kept blinking "Sampling gaps". A screen update took 38–51 ms (measured, `max_ui_us`), longer than the 20 ms sample period, because Arduino_GFX draws text one pixel per QSPI transfer. Every dropped sample turned the check row red and redrew the 4 session buttons, which dropped more samples.
+- `firmware/silverguard-recorder/README.md`: build commands and IDE settings now include PSRAM: OPI.
+- `firmware/silverguard-recorder/silverguard-recorder.ino`:
+  - Setup screen: the session buttons are redrawn one per sample instead of all four at once.
+  - `# status:` line: new `max_ui_us` (longest screen update since the last status line).
+  - All drawing goes into a PSRAM frame buffer (`TrackedCanvas`, subclass of `Arduino_Canvas` that tracks changed rows). `uiTick()` draws one piece into memory, then sends up to 40 changed rows to the screen (`flushStep()`). Calibration and boot screens are sent at once (`flushAll()`). `displayOn/Off` go to the real display (`lcd`).
+  - **Now needs `PSRAM=opi`** in the FQBN (`esp32:esp32:esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=opi`). Compiles: 2,187,737 bytes (69%), globals 140,344 bytes (42%). **Flashed** together with protocol `80a3e124`, hash verified. On the watch (setup screen, 50 s): `dropped=0`, `read_errors=0`, `max_ui_us` 0.4–12 ms (was 38–51 ms), self-test all PASS.
+- An earlier upload was cut off when COM8 disconnected, leaving the watch in a boot loop ("No bootable app partitions"); re-flashed and it booted again.
+- Participant P01 recorded with the old (not yet fixed) build: sessions A, B, C complete except `sofa_drop` and `stairs_down` (skipped). 15 missing samples in total (1 in most B trials, QC warning only). Falls: both pipelines alarmed in 15/15. Non-falls: both alarmed in 15/18 (session C had 0 missing samples, so these are real model verdicts). Data in `data/raw/own_recordings/2026-12-14/`, backed up to Google Drive.
+
+### 2026-12-14: Recorder firmware flashed to the watch (block 26)
+- `firmware/silverguard-recorder/`: compiled (arduino-cli from the Arduino IDE install, `CDCOnBoot=cdc,PartitionScheme=huge_app`): 2,177,075 bytes (69%), globals 139,852 bytes (42%). **Flashed** to COM8, hash verified. Boot: protocol `050cd4b5` (lite), self-test all PASS, saved calibration and gyro sign +1 loaded, battery 100%, `read_errors=0`, `dropped=7` right after boot. `tests/test_recorder.py`: 30 passed. No source files changed.
+
+### 2026-12-11: Online dashboard is now the dingleprototype2 design with live data; password removed (block 11)
+- Decision (user): the caregiver page on Cloud Run is the `dingleprototype2.html` design, not Streamlit. No password ("we don't care any more"): anyone with the link can see it and press its buttons.
+- `basestation/dashboard/web.py` (**new**): small stdlib HTTP server. `GET /` the page, `GET /api/state` the data as JSON (3 s cache), `POST /api/events/<id>/<action>` with action `acknowledge | resolve | false_alarm | note` (note: JSON `{"text"}`, 1–1,000 characters; ids and actions checked), `GET /health`. Firestore when `FIRESTORE_PROJECT` is set, else sample data.
+- `basestation/dashboard/api.py` (**new**): builds the page's JSON from the `data.py` / `metrics.py` shape, in local time: status (alert / handling / gone / never / fine), the status card's headline and steps, "Right now", today vs her own last 7 days (needs 3 days of data, else "Not enough days yet"), 24 h timeline, week bars, alerts with transcripts, notes and technical log, health numbers.
+- `basestation/dashboard/web/index.html` (**new**): the prototype's stylesheet unchanged, body and script rewritten to draw from `/api/state` every 10 s. Removed the mockup-only parts: state switcher, the 4 made-up extra people, Kevin / Mr Ong escalation countdown. Server text is always escaped. Many falls on the 24 h bar keep their red line but only labels with room are shown. `mockup/dingleprototype2.html` itself is unchanged.
+- `basestation/dashboard/data.py`: events also carry `peak_g` and `turn_deg`; both sources get `false_alarm()` and `add_note()` (Firestore: a `steps` entry "Caregiver note: ...").
+- `basestation/config.yaml` (`dashboard:`): new `patient_id`, `elder_phone` (empty), `patient` (sample address, access, medicines, warning: same as the mockup) and `alert_people`. Battery shows "not reported yet": the watch doesn't send it.
+- `basestation/dashboard/app.py` (Streamlit, now local only): password gate removed. `Dockerfile`: runs `python -m basestation.dashboard.web`. `requirements.txt`: pandas, pyyaml, google-cloud-firestore only. `deploy.ps1`: no password secret step, copies `web/`, `--clear-secrets`, 512 MiB, no session affinity. `README.md` updated. The Secret Manager secret `silverguard-dashboard-password` still exists but is unused.
+- `tests/test_dashboard_web.py` (**new**, 9 tests). Full suite: 201 passed.
+- Checked in headless Chrome on sample data (desktop and phone width) and locally against live Firestore (read only), then **deployed**: revision `silverguard-dashboard-00003-xsn`, same link https://silverguard-dashboard-ukbjbszfja-as.a.run.app, `/api/state` serves live data.
+- Live data today shows "Needs you": many of today's test falls are still `open` in Firestore (100 events this week). Use Mark resolved / False alarm on the History page to close them.
+
 ### 2026-12-11: Fall alarms switched to V2 (XGBoost + XGBoost); forest pipeline now in shadow (blocks 21, 25)
 - Decision (user): the watch's alarms come from V2 ("P4 + score", `fall_v2.h`: XGBoost stage 2 + XGBoost confirmation 3.0 s after the spike) instead of the 30-tree forest + 20° turn. Made before the planned check on our own recordings, so the recordings should compare the two.
 - Checked first: until now V2 only printed `[V2 shadow]` lines; `raiseFallAlarm()` was called only by the forest path (`FALL_V2_SHADOW 1` since `aa1daad`).
@@ -516,6 +607,23 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
   - **Look:** mint theme `#D4F4DC`, with a dark-green pill for the current tab. Open sections with dark rules instead of boxes, and bigger headings. The page uses the full width, with 15% side margins on wide screens.
   - **Timeline:** one bar, with an Expand button that shows every hour. Up and moving is pastel orange with a pink edge, resting is green stripes and asleep is purple with a light-blue edge. Alerts are red, and the hour marks sit at the real times (they used to be evenly spaced).
   - **Weekly chart:** the same colours as the timeline. The alert list shows the 2 latest alerts plus a "More alerts" drop-down.
+
+### 2026-12-11: Quiet watch mic: silence check by the loudest 0.5 s, level-up before Whisper, both mics, +3 dB (flashed, deployed)
+- **Flashed:** hash verified, 2,903,849 bytes (92%); boots cleanly, ES7210 OK, self-tests all PASS. **Deployed:** Cloud Run revision `silverguard-voice-00017-l4g`, serving 100%.
+- **Found** (server log of today's check-ins): speech reached the server at a 7 s average rms of 0.004–0.008, about the same as an empty room (0.004).
+  - Two replies with peaks of 0.29 and 0.32 (clearly spoken) were dropped as silence before Whisper ran, because the old check was whole-file rms < 0.005.
+  - Shouting close hit full scale (rms 0.147, peak 1.0), so the hardware gain can only go up a little.
+- `basestation/voice/listen.py`:
+  - New `speech_levels()` returns the loudest 0.5 s rms and the background noise (10th percentile 0.1 s frame).
+  - `is_silent()` now means: loudest 0.5 s < `silence_rms`, or < `speech_over_floor` × background. A steady noisy room still counts as silence.
+  - New `normalize()` scales the loudest 0.5 s to rms 0.1, at most ×20 and clipped to ±1.
+- `basestation/config.yaml`: `silence_rms` changed from 0.005 to 0.006 (now applied to the loudest 0.5 s); new `speech_over_floor: 2.5`.
+- `Melv-Codes/ESP32-SpeakerWiFiVer/wifi_server.py`: Whisper gets the normalized audio. The `[checkin]` log line adds `loud=` and `floor=`.
+- `tests/test_speech_levels.py` (new, 7 tests). The full suite gives 192 passed.
+- `firmware/latest-ui/latest-ui.ino`:
+  - `ES7210_MIC_GAIN` changed from 10 to 11 (30 dB to 33 dB).
+  - Both mics are averaged. If one carries < 1/100 of the other's energy in the first 0.1 s, only the other is used (`micPick`, `micSample`). Used for the check-in task, the fallback upload and the USB `L` record.
+  - After each check-in it logs `# voice: mic level rms …, peak …, <which mics>; background L/R rms …`.
 
 ### 2026-12-11: PSRAM on: the voice check-in had run out of memory (flashed)
 - **Flashed:** hash verified, 2,902,245 bytes (92%). Boots cleanly, self-tests all PASS. The full rebuild with the new option took about 40 min. Waiting for a fall test (the check-in log line now shows free PSRAM).
