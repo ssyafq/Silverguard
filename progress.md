@@ -455,6 +455,13 @@ It tests the fall pipeline the way Block 19 tested the activity model: by person
 
 ## Part C. Change log (newest first)
 
+### 2026-12-19: Watch alarmed while lying on a table: sensor watchdog in latest-ui (block 25)
+- **Seen on the watch (COM8, up 16 h):** |a| read a steady ~24 g at rest (should be 1 g), `read_errors=143`, 330+ C3 candidates, `falls_5s=0 falls_8s=0 gaps=8 falls=5`. So no model called a fall: all 5 alarms came from the "data gap: alarm to be safe" rule, with false spikes keeping a candidate waiting almost all the time.
+- **Cause:** the QMI8658's settings were only written and checked at boot, so corrupted settings stayed until a reboot. The ~0.22 g steps in |a| fit CTRL1's auto-increment bit being lost (the same byte read 12 times). That is inferred, not read from the register. What corrupts it is unknown.
+- `firmware/latest-ui/latest-ui.ino`: settings read back every 1 s and rewritten if wrong (`checkImu`); reads with 12 identical bytes rejected; failed reads retried at once (`readSampleRetry`). Candidates whose spike is newer than the last good check are dropped (`# C3 DROPPED`); older ones keep the data-gap alarm. New lines: `# imu: ...` and `# status_imu`. Models and thresholds unchanged.
+- **Trade-off:** a real fall in the same second as a settings corruption can be dropped.
+- Build: 2,996,953 bytes flash (95%), 181,888 bytes static RAM. **Flashed to COM8** (hash verified), all self-tests PASS. First ~90 s on the table: |a| = 1.01 g, 0 spikes, 0 candidates, 0 alarms. `repairs=0`, so **the repair itself has not been triggered yet**; needs an overnight run. The recorder firmware sets up its sensor the same way and was not changed.
+
 ### 2026-12-17: C3 fall pipeline raises the alarms in latest-ui (block 25)
 - Decision (user): go with Neon Swarm's **C3** ("Dual-Branch 6-DoF Learned 2-Tier, +5/+8 s"). C3 raises the alarms; V2 and the forest pipeline run in shadow. Settings frozen as Neon Swarm left them (`CFG_8S`, `THR_T2_8S = 0.64`), so P04–P06 is an honest first test.
 - `neon swarm/export_c3.py` (**new**): trains the final C3 models on the GPU (`.venv-tf`) with notebook 03's recipe on all data. Data: FallAllD + WEDA-FALL (38 people); 30,679 Capture-24 candidates as non-falls; P01–P03 (all 3 people, where notebook 03 used 2 per fold). It writes the headers and compiles `fall_c3.h` on the laptop (zig cc). Result: stage 2 100 trees / 2,770 nodes (threshold 0.3152); A 542, B 700, C 722 nodes; tables match XGBoost to 1.2e-7.

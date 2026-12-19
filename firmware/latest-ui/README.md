@@ -26,6 +26,14 @@ Regenerate the fonts and the word table: `python make_fonts.py` → `ui_fonts.h`
 freetype-py; matplotlib for the DejaVu icon glyphs; Roboto in `fonts/`, Apache 2.0; Noto Sans SC / Tamil, OFL,
 downloaded into `fonts/` on the first run and not in git). It warns about any translation too wide for its space.
 
+## Sensor watchdog (2026-12-19)
+
+The motion sensor's settings are read back every second and rewritten if they are wrong; failed or impossible reads
+are retried at once. Before, they were only set at boot, and a corrupted sensor (~24 g at rest) gave false alarms.
+
+- `# status_imu: repairs=.. retries=.. bad_data=.. accel_g=..` every 10 s. `accel_g` should be about 1.00 at rest.
+- `# imu: settings were wrong, rewritten ...` shows the register values found.
+
 ## Fall alarms from C3 (2026-12-17)
 
 **C3 now raises the fall alarms** (`FALL_ALARM_C3 1`, [`fall_c3.h`](fall_c3.h)). It is the pipeline Neon Swarm

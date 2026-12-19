@@ -1,6 +1,10 @@
 // SilverGuard "latest-ui" 2.0: esp32W-models-upgraded 1.2 with the screens of the Figma storyboard
 // ("Fall detection watch", UI storyboard Concept V2).
 //
+//   - 2026-12-19: SENSOR WATCHDOG. The motion sensor was only set up at boot: when its settings got corrupted while
+//          running, the watch read ~24 g lying on a table and raised false falls. Now its settings are read back every
+//          1 s and rewritten if wrong, impossible readings are rejected, and a failed read is retried at once.
+//          Serial: "# imu: ..." on a repair, "# status_imu" every 10 s.
 //   - 2026-12-17: FALL ALARMS NOW COME FROM C3 (FALL_ALARM_C3 1, fall_c3.h), Neon Swarm's two-tier pipeline: C3's own
 //          XGBoost stage 2, then 5 s after the spike model A alarms if it is sure and the wrist is dead still, otherwise
 //          8 s after it models B + C (accel + gyro) alarm if the wrist stayed still (no walking rhythm, no turn).
@@ -352,6 +356,12 @@ uint32_t sent         = 0;   // samples read OK
 uint32_t dropped      = 0;   // slots missed because we were late
 uint32_t read_errors  = 0;   // I2C reads that did not return 12 bytes
 uint32_t last_status  = 0;
+uint32_t imu_repairs  = 0;   // times the motion sensor's settings were found wrong and rewritten
+uint32_t imu_retries  = 0;   // failed sensor reads that a retry (or a repair) rescued
+uint32_t imu_bad_data = 0;   // reads rejected because all 12 bytes were the same (impossible for a working sensor)
+uint32_t imu_ok_seq   = 0;   // seq at the last check that found the settings right: later samples aren't proven yet
+uint32_t imu_check_ms = 0;
+const uint32_t IMU_CHECK_MS = 1000;
 uint32_t falls        = 0;   // fall events raised
 uint32_t max_model_us = 0;   // slowest model run so far (must stay well below 20000)
 
@@ -2230,13 +2240,59 @@ bool readSample(int16_t v[7]) {
   Wire.endTransmission(false);
   if (Wire.requestFrom(IMU_ADDR, (uint8_t)12) != 12) return false;
   const int idx[6] = {0, 1, 2, 4, 5, 6};
-  for (int i = 0; i < 6; i++) {
-    uint8_t lo = Wire.read();                    // QMI8658 is little-endian: low byte first
-    uint8_t hi = Wire.read();
-    v[idx[i]] = (int16_t)((hi << 8) | lo);
-  }
+  uint8_t b[12];
+  bool all_same = true;
+  for (int i = 0; i < 12; i++) { b[i] = Wire.read(); if (b[i] != b[0]) all_same = false; }
+  // one byte repeated 12 times = the sensor sends the same register over and over (auto-increment lost), or is off
+  if (all_same) { imu_bad_data++; return false; }
+  for (int i = 0; i < 6; i++) v[idx[i]] = (int16_t)((b[2 * i + 1] << 8) | b[2 * i]);   // little-endian: low byte first
   v[3] = 0;                                      // unused temperature slot
   return true;
+}
+
+// ---------------- sensor watchdog ----------------
+void configureImu() {
+  writeReg(REG_CTRL1, VAL_CTRL1);
+  writeReg(REG_CTRL2, VAL_CTRL2);
+  writeReg(REG_CTRL3, VAL_CTRL3);
+  writeReg(REG_CTRL5, VAL_CTRL5);
+  writeReg(REG_CTRL7, VAL_CTRL7);
+}
+
+// Are the sensor's settings still the ones we wrote? If not (wrong twice in a row, so one bad read doesn't count),
+// rewrite them. true = they were right.
+bool checkImu() {
+  static const uint8_t reg[5]  = {REG_CTRL1, REG_CTRL2, REG_CTRL3, REG_CTRL5, REG_CTRL7};
+  static const uint8_t want[5] = {VAL_CTRL1, VAL_CTRL2, VAL_CTRL3, VAL_CTRL5, VAL_CTRL7};
+  uint8_t got[5];
+  bool ok = false;
+  for (int t = 0; t < 2 && !ok; t++) {
+    ok = true;
+    for (int i = 0; i < 5; i++) { got[i] = readReg(reg[i]); if (got[i] != want[i]) ok = false; }
+  }
+  if (ok) return true;
+  configureImu();
+  imu_repairs++;
+  static uint32_t said_ms = 0;
+  if (imu_repairs == 1 || millis() - said_ms >= 5000) {        // a dead sensor must not flood the log
+    said_ms = millis();
+    Out.printf("# imu: settings were wrong, rewritten (repair %lu): CTRL1=%02X CTRL2=%02X CTRL3=%02X CTRL5=%02X CTRL7=%02X, "
+               "expected %02X %02X %02X %02X %02X\n", (unsigned long)imu_repairs, got[0], got[1], got[2], got[3], got[4],
+               want[0], want[1], want[2], want[3], want[4]);
+  }
+  return false;
+}
+
+// One sample, rescuing a failed read if it can be done quickly: retry, then check the settings and read once more.
+bool readSampleRetry(int16_t v[7]) {
+  uint32_t t0 = micros();
+  if (readSample(v)) return true;
+  for (int t = 0; t < 2 && micros() - t0 < 5000; t++)
+    if (readSample(v)) { imu_retries++; return true; }
+  if (micros() - t0 >= 10000) return false;                    // the bus is hanging: don't make the gap longer
+  checkImu();
+  if (readSample(v)) { imu_retries++; return true; }
+  return false;
 }
 
 // Header: '#' lines that record.py saves at the top of each file.
@@ -3717,7 +3773,7 @@ void resumeSampling() {                                // after any pause in sam
     raiseFallAlarm(pend_score, pend_peak, v1_wait_turn, pend_min_g);
   }
 #endif
-  ring_filled = 0; seq = 0; since_result = 0; act_n = 0; pending = false;
+  ring_filled = 0; seq = 0; imu_ok_seq = 0; since_result = 0; act_n = 0; pending = false;
   last_har = -1;
   cur_har = -1;
   next_time = micros() + PERIOD_US;
@@ -3926,11 +3982,7 @@ void setup() {
                 IMU_ADDR, who, readBatteryPercent());
   if (who != VAL_WHO_AM_I) Out.println("# WARNING: WHO_AM_I is not 0x05 (check QMI8658 connection / power), continuing");
 
-  writeReg(REG_CTRL1, VAL_CTRL1);
-  writeReg(REG_CTRL2, VAL_CTRL2);
-  writeReg(REG_CTRL3, VAL_CTRL3);
-  writeReg(REG_CTRL5, VAL_CTRL5);
-  writeReg(REG_CTRL7, VAL_CTRL7);
+  configureImu();
   delay(100);                           // let the gyro and accel settle after enabling
 
   // read back to prove the settings stuck
@@ -4123,11 +4175,43 @@ void loop() {
     fc3Confirm(false);
 #endif
     seq           = 0;
+    imu_ok_seq    = 0;
   }
   next_time += PERIOD_US;                        // schedule the next sample from the plan, not from 'now' (no drift)
 
+  if (millis() - imu_check_ms >= IMU_CHECK_MS) {
+    imu_check_ms = millis();
+    if (checkImu()) {
+      imu_ok_seq = seq;
+    } else {
+      // A spike newer than the last good check may be the broken sensor, not the wearer: drop that candidate. An older
+      // spike was real: it keeps the data-gap rule (alarm to be safe).
+#if FALL_ALARM_C3
+      for (int s = 0; s < 2; s++)
+        if (c3c[s].active && c3c[s].impact >= imu_ok_seq) {
+          c3c[s].active = false;
+          Out.printf("# C3 DROPPED,%lu,%.3f (sensor settings were wrong)\n", (unsigned long)c3c[s].index, c3c[s].score);
+        }
+#endif
+#if FALL_V2_SHADOW
+      if (v2_pending && v2_impact >= imu_ok_seq) v2_pending = false;
+#endif
+      if (pending && pend_impact >= imu_ok_seq) pending = false;
+      confirmPending(false);
+#if FALL_V2_SHADOW
+      fv2Confirm(false);
+#endif
+#if FALL_ALARM_C3
+      fc3Confirm(false);
+#endif
+      ring_filled = 0; act_n = 0; seq = 0; imu_ok_seq = 0;       // the windows hold untrusted samples: start again
+      sample_index++;                                            // leave a gap, as for a failed read
+      return;
+    }
+  }
+
   int16_t v[7];
-  if (!readSample(v)) {
+  if (!readSampleRetry(v)) {
     read_errors++; sample_index++;               // leave a gap so Python can see it
     ring_filled = 0;
     act_n = 0;
@@ -4139,6 +4223,7 @@ void loop() {
     fc3Confirm(false);
 #endif
     seq = 0;
+    imu_ok_seq = 0;
     return;
   }
 
@@ -4186,6 +4271,8 @@ void loop() {
     Out.printf("# status: sent=%lu dropped=%lu read_errors=%lu falls=%lu max_model_us=%lu activity_windows=%lu activity_skipped=%lu activity_max_ms=%.1f batt=%d%%\n",
                   sent, dropped, read_errors, falls, max_model_us, act_windows, act_skipped, act_max_us / 1000.0f,
                   readBatteryPercent());
+    Out.printf("# status_imu: repairs=%lu retries=%lu bad_data=%lu accel_g=%.2f\n", (unsigned long)imu_repairs,
+               (unsigned long)imu_retries, (unsigned long)imu_bad_data, am_ring[(ring_pos + HAR_WIN - 1) % HAR_WIN]);
 #if FALL_V2_SHADOW
     Out.printf("# status_v2: candidates=%lu falls=%lu not_falls=%lu gyro_sign=%d alarms_from=%s forest_falls=%lu\n",
                (unsigned long)n_v2_cand, (unsigned long)n_v2_fall, (unsigned long)n_v2_no, gyro_sign,
